@@ -1,4 +1,5 @@
-import { test, expect } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./support/input-event-log.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { endLatestMockPlayback, setMockVideoBehavior, waitForMockYoutube } from "./support/mock-youtube.mts";
 import { enablePlaybackSettings, filterBySongTitle, getControlLabel, getSongCard, openSettingsPanel, waitForInitialLoad } from "./support/ui-helpers.mts";

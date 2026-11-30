@@ -794,7 +794,7 @@ IndexedDB保存：
   曲データの変更そのものは E2E では検証せず、E2E が失敗すると曲データの公開も止まる
 - `test` job は `npm run build` を実行後、曲JSON検証・型検査・emit検査・lint・単体テストの `:raw` コマンドを実行し、生成物を再利用する
 - `e2e` job は `npx playwright install --with-deps chromium webkit firefox` でブラウザとOSの依存パッケージを入れ、`npm run test:e2e` を実行する。
-  失敗時は `test-results/` を artifact として7日間残す
+  失敗時は `test-results/`（失敗したテストの trace・動画・スクリーンショット）を artifact として7日間残す
 
 ### main の ruleset（.github/rulesets/main.json）
 - `main` へは、`ci.yml` の `test` job と `e2e` job が成功した commit だけを入れる。

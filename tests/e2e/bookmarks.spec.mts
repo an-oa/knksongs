@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support/input-event-log.mts";
 import { readFile } from "node:fs/promises";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { createScrollableResultSongs } from "./support/song-fixtures.mts";

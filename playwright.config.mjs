@@ -36,7 +36,9 @@ export default defineConfig({
         // 言語ごとの初期表記は tests/e2e/site-language.spec.mts で locale を指定して検証する。
         locale: "ja-JP",
         headless: true,
-        trace: "on-first-retry",
+        // 再試行しない（retries: 0）ので、失敗したテストの trace を 1 回目の実行から残す。
+        // サイドバーを開閉するテストでは、入力イベントの event.target も trace の console に残る（tests/e2e/support/input-event-log.mts）。
+        trace: "retain-on-failure",
         screenshot: "only-on-failure",
         video: "retain-on-failure"
     },
