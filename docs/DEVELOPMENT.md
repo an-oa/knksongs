@@ -228,7 +228,7 @@ npm run render:brand-assets
 
 | Workflow | 役割 |
 | --- | --- |
-| `update-songs-json.yml` | 1日2回 CSV から曲JSONを生成・検証し、差分があれば `main` へコミット。ブックマークのキーが別の歌唱を指すようになったら Issue で通知 |
+| `update-songs-json.yml` | 1日4回 CSV から曲JSONを生成・検証し、差分があれば `main` へコミット。ブックマークのキーが別の歌唱を指すようになったら Issue で通知 |
 | `ci.yml` | `main` への push / PR で、`test` job の build・検証・型検査・lint・単体テストと、`e2e` job の Chromium・WebKit・Firefox の E2E |
 | `deploy-pages.yml` | `main` の CI（`test` と `e2e`）成功後に GitHub Pages へ deploy し、公開を確認。失敗時は Issue で通知 |
 
@@ -247,7 +247,7 @@ ruleset はリポジトリの設定なので、ファイルを変えても自動
 曲データ（`data/songs.json`・`data/songs-meta.json`）の更新と公開は、次の前提で動いています。
 アプリのキャッシュの扱いなどをレビューするときは、この前提から外れる運用を、不具合の発生条件として仮定しないでください。
 
-- `update-songs-json.yml` が、公開 CSV から `npm run build:songs-json` で JSON を生成します（1日2回の定期実行と、手動実行）。
+- `update-songs-json.yml` が、公開 CSV から `npm run build:songs-json` で JSON を生成します（1日4回の定期実行と、手動実行）。
 - 生成日時（`generatedAt`）は、リポジトリにある `data/songs-meta.json` と内容の hash（`contentHash`）が同じなら引き継ぎ、
   違えば生成した時刻にします（`scripts/build-songs-json.mts` の `resolveGeneratedAt`）。内容が変わらなければ、コミットしません。
 - CSV への変更を取り消して JSON を再生成する操作も、通常の更新として扱われます。
