@@ -762,7 +762,7 @@ IndexedDB保存：
 
 | Workflow | 起動条件 | 役割 |
 | --- | --- | --- |
-| `update-songs-json.yml` | 1日2回の定期実行 / 手動実行 | CSVから曲JSONを生成・検証し、差分があれば `main` へコミットする。ブックマークのキーが別の歌唱を指すようになったら Issue で知らせる |
+| `update-songs-json.yml` | 1日4回の定期実行 / 手動実行 | CSVから曲JSONを生成・検証し、差分があれば `main` へコミットする。ブックマークのキーが別の歌唱を指すようになったら Issue で知らせる |
 | `ci.yml` | `main` へのpush / PR / 手動実行 | build後の曲JSON検証・型検査・emit検査・lint・単体テストと、Chromium・WebKit・Firefox の E2E を別の job で実行する |
 | `deploy-pages.yml` | `main` のCI成功 | 単体テストと E2E を通った commit を GitHub Pages へdeployし、公開を確認する |
 
@@ -803,7 +803,7 @@ IndexedDB保存：
   画面で変えたときは export した JSON でファイルを置き換える
 - 曲データ更新の App（`knksongs-song-data-updater`、App ID 4599319）は `main` へ直接 push するので、bypass list に
   Always allow で入れる。App を作り直したときは、JSON の App ID も直す
-- 最新の `main` への追従（strict）は求めない。曲データの自動更新で `main` が1日2回進むので、追従を求めると PR の更新が頻繁に要る
+- 最新の `main` への追従（strict）は求めない。曲データの自動更新で `main` が最大1日4回進むので、追従を求めると PR の更新が頻繁に要る
 - 必須の check は job 名で参照するので、`test` / `e2e` の job 名を変えるときは ruleset も同時に直す。直さないと PR をマージできなくなる
 
 ### 公開（deploy-pages.yml）
