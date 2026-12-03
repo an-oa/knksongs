@@ -1,7 +1,7 @@
 {
   "schemaVersion": 8,
-  "contentHash": "sha256:4937029471588cdd5ee6da4b502cb7cf22f5ea20a27b70e7f8d54ebb745c8f97",
-  "generatedAt": "2026-11-30T01:46:15.664Z",
+  "contentHash": "sha256:6137d93e41c54f52384185683c3e68744eba2415a1691394478a6ea231b047f8",
+  "generatedAt": "2026-12-03T06:39:26.741Z",
   "songInfos": [
     {
       "songInfoKey": "9ncVbGGivis::1",
@@ -6106,9 +6106,39 @@
       "titleEnNorm": "aitsu koso ga tennis no oujisama",
       "artistEnNorm": "seigaku members, yamabuki members, hajime mizuki, and wakashi hiyoshi",
       "artistSortNorm": "seigaku members, yamabuki members, mizuki, hajime, and hiyoshi, wakashi"
+    },
+    {
+      "songInfoKey": "J1BXQruRsWg::1",
+      "title": "収光",
+      "artist": "PSYBELL",
+      "titleEn": "LIGHT/GATHERING",
+      "artistEn": "PSYBELL",
+      "titleNorm": "収光",
+      "artistNorm": "psybell",
+      "titleYomiNorm": "シュウコウ",
+      "artistYomiNorm": "サイベル",
+      "titleEnNorm": "light/gathering",
+      "artistEnNorm": "psybell",
+      "artistSortNorm": "psybell"
     }
   ],
   "songs": [
+    {
+      "date": "2026/12/02",
+      "dateKey": 20261202,
+      "archiveId": "258",
+      "archiveOrder": 1,
+      "videoId": "J1BXQruRsWg",
+      "songKey": "J1BXQruRsWg::1",
+      "songInfoKey": "J1BXQruRsWg::1",
+      "format": "オリ曲",
+      "streamRole": "ゲスト",
+      "videoOrientation": "landscape",
+      "isRelay": false,
+      "isHarmony": false,
+      "url": "https://www.youtube.com/watch?v=J1BXQruRsWg",
+      "endSeconds": null
+    },
     {
       "date": "2026/11/30",
       "dateKey": 20261130,
