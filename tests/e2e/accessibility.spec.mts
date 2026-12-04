@@ -72,6 +72,20 @@ test("the page is divided into banner, search, main, and footer landmarks", asyn
     await expect(banner.getByRole("search")).toHaveCount(1);
 });
 
+test("the footer links to the contact form in a new tab", async ({ page }) => {
+    await page.goto("/");
+    await waitForInitialLoad(page);
+
+    // 案内文の中の「お問い合わせフォーム」だけをリンクにする。
+    const footer = page.getByRole("contentinfo");
+    await expect(footer).toContainText("修正・削除のご依頼などは、お問い合わせフォームからご連絡ください。");
+    const contactLink = footer.getByRole("link");
+    await expect(contactLink).toHaveCount(1);
+    await expect(contactLink).toHaveAccessibleName("お問い合わせフォーム");
+    await expect(contactLink).toHaveAttribute("href", "https://forms.gle/FxxYbv999Ej665Ut7");
+    await expect(contactLink).toHaveAttribute("target", "_blank");
+});
+
 for (const { colorScheme, locale, songTitle } of [
     { colorScheme: "light", locale: "ja-JP", songTitle: "Manual Song" },
     { colorScheme: "dark", locale: "en-US", songTitle: "Manual Song" }

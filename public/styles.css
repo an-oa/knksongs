@@ -1808,6 +1808,14 @@ body.hide-thumbs .song-card { border-radius: 12px; }
 
 .site-footer p { margin: 0; }
 
+/* 周りの文と同じ色のまま、下線で押せることを示す。訪問済みでも色を変えない。 */
+.site-footer-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.site-footer-link:hover { color: var(--text-color); }
+
 .site-footer::before {
   content: "";
   position: absolute;

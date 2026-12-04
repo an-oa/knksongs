@@ -62,6 +62,10 @@ type StaticText = {
     clearAll: string;
     footerUnofficial: string;
     footerSource: string;
+    /** 問い合わせの案内文は、リンクにする部分 (footerContactLink) とその前後に分ける。 */
+    footerContactLead: string;
+    footerContactLink: string;
+    footerContactTail: string;
 };
 
 export type StaticTextKey = keyof StaticText;
@@ -244,7 +248,10 @@ const JAPANESE_TEXT: UiText = {
         activeFilters: "適用中の条件",
         clearAll: "すべてクリア",
         footerUnofficial: "本サイトは非公式のファンメイドです。掲載している動画・楽曲等の著作権は各権利者に帰属します。",
-        footerSource: "YouTube 上の公開情報を参照しており、コンテンツの再配布は行いません。"
+        footerSource: "YouTube 上の公開情報を参照しており、コンテンツの再配布は行いません。",
+        footerContactLead: "修正・削除のご依頼などは、",
+        footerContactLink: "お問い合わせフォーム",
+        footerContactTail: "からご連絡ください。"
     },
     formatTag: (format) => format,
     formatFilter: (format) => JAPANESE_FORMAT_FILTER_NAMES[format] ?? format,
@@ -356,7 +363,10 @@ const ENGLISH_TEXT: UiText = {
         activeFilters: "Active filters",
         clearAll: "Clear all",
         footerUnofficial: "This is an unofficial fan site. Copyrights of the videos and songs belong to their respective owners.",
-        footerSource: "It refers to information published on YouTube and does not redistribute any content."
+        footerSource: "It refers to information published on YouTube and does not redistribute any content.",
+        footerContactLead: "For correction or removal requests, please use the ",
+        footerContactLink: "contact form",
+        footerContactTail: "."
     },
     formatTag: (format) => ENGLISH_FORMAT_TAG_NAMES[format] ?? format,
     formatFilter: (format) => ENGLISH_FORMAT_FILTER_NAMES[format] ?? format,

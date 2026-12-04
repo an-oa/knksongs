@@ -331,6 +331,9 @@ test.describe("English browsers", () => {
         await expect(page.locator("#resultCount")).toHaveText("1 result");
         await expect(page.locator("#resultList .song-card .tag").first()).toHaveText("Stream");
         await expect(getVisibleLanguageLabel(page)).toHaveText("日本語");
+        const footer = page.getByRole("contentinfo");
+        await expect(footer).toContainText("For correction or removal requests, please use the contact form.");
+        await expect(footer.getByRole("link", { name: "contact form" })).toHaveAttribute("href", "https://forms.gle/FxxYbv999Ej665Ut7");
 
         await openSidebar(page);
         await expect(page.locator("#sidebar-title")).toHaveText("Filters & Settings");
