@@ -121,10 +121,16 @@ export function createSidebarPopoverController(input: SidebarPopoverControllerIn
 
     /**
      * サイドバーと開閉ボタンのARIA状態を同期する。
-     * @param {boolean} isExpanded
+     * 閉じたサイドバーは、閉じる動きのために描いたまま画面の外に残るので、inert を付けて Tab で中へ入れないようにする。
+     * 開くときは、中へフォーカスを移す前に外す。
+     * @param isExpanded サイドバーが開いていれば true
      */
     function syncExpandedState(isExpanded: boolean): void {
-        if (sidebar) sidebar.setAttribute("aria-hidden", isExpanded ? "false" : "true");
+        if (sidebar) {
+            sidebar.setAttribute("aria-hidden", isExpanded ? "false" : "true");
+            if (isExpanded) sidebar.removeAttribute("inert");
+            else sidebar.setAttribute("inert", "");
+        }
         if (openButton) openButton.setAttribute("aria-expanded", isExpanded ? "true" : "false");
     }
 

@@ -39,6 +39,8 @@ export function createSidebarController(input: SidebarControllerInput) {
     // 作る前と、必要な要素がないときは、サイドバーの開閉は何もしない。
     let popoverController: ReturnType<typeof createSidebarPopoverController> | null = null;
     let lastFocusedElement: HTMLElement | null = null;
+    // 先頭での Shift+Tab のために、末尾の番兵へフォーカスを移している間だけ true にする。その間は、番兵から先頭へ戻さない。
+    let isFocusingGuardBeforeShiftTab = false;
 
     /**
      * 表示設定パネルを開く。
@@ -143,6 +145,13 @@ export function createSidebarController(input: SidebarControllerInput) {
 
         openBtn.addEventListener("click", openSidebarMenu);
         closeBtn.addEventListener("click", closeSidebarMenu);
+        // Tab でサイドバーの末尾の番兵に着いたら、先頭へ戻す。最後の要素は問い合わせのリンクなので、
+        // リンクを Tab で飛ばす設定のブラウザ (Firefox の accessibility.tabfocus など) では、最後の要素での折り返しを通らない。
+        // 番兵は tabindex を付けた要素なので、この設定でも Tab で止まる。ブラウザが実際にフォーカスを動かした後に働くので、
+        // キー入力とフォーカスの移動の順序には左右されない。先頭での Shift+Tab のために移したときは、戻さない。
+        ui.el.sidebarFocusGuard?.addEventListener("focus", () => {
+            if (!isFocusingGuardBeforeShiftTab) focusSidebarFirst();
+        });
         overlay.addEventListener("click", closeSidebarMenu);
         sidebar.addEventListener("click", (event) => {
             if (event.target === sidebar) closeSidebarMenu();
@@ -230,13 +239,24 @@ export function createSidebarController(input: SidebarControllerInput) {
             '[tabindex]:not([tabindex="-1"])'
         ].join(","));
         return Array.from(focusable).filter((element): element is HTMLElement => {
-            if (!(element instanceof HTMLElement)) return false;
-            for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
-                if (ancestor.hasAttribute("inert") || ancestor.hidden) return false;
-            }
-            const style = window.getComputedStyle(element);
-            return style.display !== "none" && style.visibility !== "hidden";
+            // 末尾の番兵は、Tab で着いたことを知るためと、Shift+Tab を始めるための要素なので、折り返し先にしない。
+            if (!(element instanceof HTMLElement) || element === ui.el.sidebarFocusGuard) return false;
+            return isOperable(element);
         });
+    }
+
+    /**
+     * サイドバーの中の要素が、いま操作できる状態かを返す。
+     * inert や hidden の中にあるものと、表示されていないものは除く。
+     * @param element 確かめる要素
+     * @returns 操作できれば true
+     */
+    function isOperable(element: HTMLElement): boolean {
+        for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+            if (ancestor.hasAttribute("inert") || ancestor.hidden) return false;
+        }
+        const style = window.getComputedStyle(element);
+        return style.display !== "none" && style.visibility !== "hidden";
     }
 
     /**
@@ -268,6 +288,8 @@ export function createSidebarController(input: SidebarControllerInput) {
 
     /**
      * 開いているサイドバー内で Tab フォーカスを循環させる。
+     * 最後の要素をブラウザが Tab で飛ばすときは、ここでは折り返せない。そのときは、末尾の番兵に着いたところで先頭へ戻す。
+     * 先頭での Shift+Tab は、末尾の番兵へフォーカスを移してから、ブラウザに後ろ向きへ進ませる。
      * @param event キー入力
      * @param sidebar サイドバーの要素
      */
@@ -278,6 +300,9 @@ export function createSidebarController(input: SidebarControllerInput) {
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
         if (event.shiftKey && document.activeElement === first) {
+            // キー入力は取り消さずに、ブラウザに番兵から後ろ向きへ進ませる。どの要素を飛ばすかはブラウザが決めるので、
+            // リンクを Tab で飛ばす設定では、最後のリンクではなく、その手前の「設定」へ移る。
+            if (focusGuardBeforeShiftTab()) return;
             event.preventDefault();
             last.focus();
             return;
@@ -286,6 +311,24 @@ export function createSidebarController(input: SidebarControllerInput) {
             event.preventDefault();
             first.focus();
         }
+    }
+
+    /**
+     * 先頭での Shift+Tab を、末尾の番兵から始めるために、番兵へフォーカスを移す。
+     * 番兵に着いたときに先頭へ戻す処理は、ここでは働かせない。
+     * 設定などのパネルを開いている間は、番兵を操作できないので移さない。
+     * @returns 番兵へフォーカスを移せたら true
+     */
+    function focusGuardBeforeShiftTab(): boolean {
+        const guard = ui.el.sidebarFocusGuard;
+        if (!guard || !isOperable(guard)) return false;
+        isFocusingGuardBeforeShiftTab = true;
+        try {
+            guard.focus();
+        } finally {
+            isFocusingGuardBeforeShiftTab = false;
+        }
+        return document.activeElement === guard;
     }
 
     return {

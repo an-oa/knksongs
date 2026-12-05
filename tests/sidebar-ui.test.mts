@@ -26,6 +26,9 @@ function createSidebarUiState() {
     const openBookmarkPanelBtn = document.createElement("button");
     const closeBookmarkPanelBtn = document.createElement("button");
     const closeBookmarkSidebarBtn = document.createElement("button");
+    // index.html と同じく、絞り込みの末尾に、Tab で着いたことを知るための番兵を置く。
+    const sidebarFocusGuard = document.createElement("span");
+    sidebarFocusGuard.setAttribute("tabindex", "0");
 
     openSidebarBtn.setAttribute("id", "open-sidebar");
     closeSidebarBtn.setAttribute("id", "close-sidebar");
@@ -35,7 +38,7 @@ function createSidebarUiState() {
     bookmarkSidebarPanel.hidden = true;
 
     sidebarHeader.append(closeSidebarBtn);
-    sidebarScrollArea.append(openBookmarkPanelBtn, openSettingsPanelBtn);
+    sidebarScrollArea.append(openBookmarkPanelBtn, openSettingsPanelBtn, sidebarFocusGuard);
     settingsSidebarPanel.append(closeSettingsPanelBtn, closeSettingsSidebarBtn);
     bookmarkSidebarPanel.append(closeBookmarkPanelBtn, closeBookmarkSidebarBtn);
     sidebar.append(sidebarHeader, sidebarScrollArea, settingsSidebarPanel, bookmarkSidebarPanel);
@@ -52,6 +55,7 @@ function createSidebarUiState() {
                 mainContent,
                 openSidebarBtn,
                 closeSidebarBtn,
+                sidebarFocusGuard,
                 settingsSidebarPanel,
                 bookmarkSidebarPanel,
                 openSettingsPanelBtn,
@@ -67,6 +71,7 @@ function createSidebarUiState() {
         },
         openSidebarBtn,
         closeSidebarBtn,
+        sidebarFocusGuard,
         overlay,
         mainContent
     };
@@ -287,10 +292,14 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
             })
         });
 
+        // index.html と同じく、閉じたサイドバーには inert を付けておく。
+        ui.el.sidebar.setAttribute("inert", "");
         controller.setupUIHandlers();
         invokeListener(openSidebarBtn, "click", {});
 
         assert.equal(ui.el.sidebar.getAttribute("aria-hidden"), "false");
+        assert.equal(ui.el.sidebar.hasAttribute("inert"), false);
+        assert.equal(document.activeElement, ui.el.closeSidebarBtn, "inert is removed before focus moves into the sidebar");
         assert.equal(openSidebarBtn.getAttribute("aria-expanded"), "true");
         assert.equal(mainContent.hasAttribute("inert"), true);
         assert.deepEqual(openChangeCalls, [true]);
@@ -298,9 +307,67 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
         invokeListener(overlay, "click", {});
 
         assert.equal(ui.el.sidebar.getAttribute("aria-hidden"), "true");
+        assert.equal(ui.el.sidebar.hasAttribute("inert"), true, "the closed sidebar stays off-screen, so Tab must not enter it");
         assert.equal(openSidebarBtn.getAttribute("aria-expanded"), "false");
         assert.equal(mainContent.hasAttribute("inert"), false);
         assert.deepEqual(openChangeCalls, [true, false]);
+    } finally {
+        restoreDom();
+    }
+});
+
+test("sidebar: Tab is left to the browser except at the ends, which go through the end guard", async () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const tab = (shiftKey: boolean) => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            shiftKey,
+            preventDefault() {
+                prevented += 1;
+            }
+        });
+        // ブラウザと同じく、番兵へフォーカスを移したら、その場で focus を知らせる。
+        const focusGuardWithoutEvent = sidebarFocusGuard.focus.bind(sidebarFocusGuard);
+        sidebarFocusGuard.focus = () => {
+            focusGuardWithoutEvent();
+            invokeListener(sidebarFocusGuard, "focus", {});
+        };
+
+        // 途中の要素での Tab は、ブラウザがフォーカスを動かす。動かすのがキー入力の後の処理になるブラウザもあるので、
+        // その前にこちらからフォーカスを動かさない。
+        ui.el.openBookmarkPanelBtn.focus();
+        tab(false);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, ui.el.openBookmarkPanelBtn, "focus is left for the browser to move");
+
+        // 最後の要素を飛ばして番兵に着いたら、先頭へ戻す。
+        sidebarFocusGuard.focus();
+        assert.equal(document.activeElement, closeSidebarBtn, "reaching the end guard wraps to the first element");
+
+        // 先頭で Shift+Tab を押すと、番兵へフォーカスを移し、キー入力は取り消さずにブラウザへ渡す。
+        // 番兵から後ろ向きに進めるのはブラウザなので、ここでは番兵に置いたままにし、先頭へも戻さない。
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Shift+Tab is left for the browser to continue from the end guard");
+
+        // 最後の要素で Tab を押すと、ブラウザに任せずに先頭へ戻す。番兵は最後の要素として扱わない。
+        ui.el.openSettingsPanelBtn.focus();
+        tab(false);
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, closeSidebarBtn, "the element before the end guard is the last one");
+
+        // 設定のパネルを開いている間は、番兵を操作できない。先頭で Shift+Tab を押すと、パネルの最後の要素へ移す。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        tab(true);
+        assert.equal(prevented, 2);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn, "the end guard is not used behind a panel");
     } finally {
         restoreDom();
     }

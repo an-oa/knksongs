@@ -3,7 +3,7 @@ import { test } from "./support/input-event-log.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { routeSongsJsonFixture } from "./support/songs-network.mts";
 import { createScrollableResultSongs } from "./support/song-fixtures.mts";
-import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, openSidebar, openSettingsPanel, waitForInitialLoad } from "./support/ui-helpers.mts";
+import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, listSidebarTabStops, openSidebar, openSettingsPanel, pressTabRecordingFocus, waitForInitialLoad } from "./support/ui-helpers.mts";
 
 /**
  * 日付の絞り込みを検証するため、2024/02/10・03/05・03/20 の 3 曲を用意する。
@@ -156,10 +156,46 @@ test("sidebar native popover backdrop click closes and restores focus", async ({
     await expect(openButton).toBeFocused();
 });
 
+test("Tab skips the closed sidebar, before and after it is opened", async ({ page }) => {
+    // 閉じたサイドバーは、閉じる動きのために描いたまま画面の外に残る。
+    // Tab で入れると、見えない絞り込みを変えたり、問い合わせフォームを別タブで開いたりしてしまう。
+    const searchBox = page.locator("#searchBox");
+    const isFocusInSidebar = () => page.evaluate(() => Boolean(document.activeElement?.closest("#sidebar")));
+
+    // 最初の画面で Tab を押すと、サイドバーより後ろにある検索欄へ進む。
+    await page.keyboard.press("Tab");
+    await expect(searchBox).toBeFocused();
+
+    await openSidebar(page);
+    await page.keyboard.press("Escape");
+    await expectSidebarPopoverClosed(page);
+
+    // サイドバーは文書の中で検索欄より前にあるので、検索欄から戻る方向に Tab を押しても入らない。
+    await searchBox.focus();
+    await page.keyboard.press("Shift+Tab");
+    expect(await isFocusInSidebar()).toBe(false);
+});
+
+test("Tab and Shift+Tab from the first control go through every sidebar control and back to the first", async ({ page }) => {
+    await openSidebar(page);
+
+    // 開いた直後のフォーカスは、先頭の閉じるボタンにある。そこから Tab だけで、絞り込みの項目を順にすべて通り、先頭へ戻る。
+    await expect(page.locator("#close-sidebar")).toBeFocused();
+    const stops = await listSidebarTabStops(page, { skipLinks: false });
+    expect(stops[0]).toBe("#close-sidebar");
+    expect(stops).toContain("#sidebar-contact-link");
+    const visited = await pressTabRecordingFocus(page, stops.length);
+    expect(visited).toEqual([...stops.slice(1), stops[0]]);
+
+    // Shift+Tab では、最後の問い合わせのリンクから逆の順にすべて通り、先頭へ戻る。
+    const visitedBackward = await pressTabRecordingFocus(page, stops.length, "Shift+Tab");
+    expect(visitedBackward).toEqual([...stops].reverse());
+});
+
 test("sidebar Tab navigation stays in the active panel after switching panels", async ({ page }) => {
     await openSidebar(page);
     const states = [
-        { opener: null, first: "#close-sidebar", last: "#open-settings-panel" },
+        { opener: null, first: "#close-sidebar", last: "#sidebar-contact-link" },
         { opener: "#open-settings-panel", first: "#close-settings-panel", last: "#theme-toggle" },
         { opener: "#open-bookmark-panel", first: "#close-bookmark-panel", last: "#bookmark-panel-export-btn" }
     ];
@@ -180,4 +216,41 @@ test("sidebar Tab navigation stays in the active panel after switching panels", 
             await expect(page.locator(opener)).toBeFocused();
         }
     }
+});
+
+test.describe("short phone screen", () => {
+    // iPhone SE で Safari のツールバーが出ているときの表示領域。
+    test.use({ viewport: { width: 375, height: 549 } });
+
+    test("the contact link is reached by scrolling the sidebar down and opens the form in a new tab", async ({ page }) => {
+        const formUrl = "https://forms.gle/FxxYbv999Ej665Ut7";
+        // 新しいタブには page の通信の差し替えが効かないので、コンテキストで差し替え、本物のフォームへ通信しない。
+        await page.context().route(formUrl, (route) => route.fulfill({ contentType: "text/html", body: "<title>contact form</title>" }));
+        await openSidebar(page);
+
+        // 短い画面では、絞り込み・ブックマーク・設定を先に見せ、問い合わせはその下へスクロールして見る。
+        const contactLink = page.locator("#sidebar").getByRole("link", { name: "お問い合わせフォーム", exact: true });
+        const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
+        // 開く途中のサイドバーは右へずれていて、リンクが表示領域の外にあると誤って判定しかねない。
+        // 右上の閉じるボタン全体が見えるまで待ち、滑り込み終えてから位置を確かめる。
+        await expect(page.locator("#close-sidebar")).toBeInViewport({ ratio: 1 });
+        const settingsBottom = await page.locator("#open-settings-panel").evaluate((element) => element.getBoundingClientRect().bottom);
+        const linkTop = await contactLink.evaluate((element) => element.getBoundingClientRect().top);
+        expect(linkTop, "the contact link is below the settings row").toBeGreaterThanOrEqual(settingsBottom);
+        await expect(contactLink).not.toBeInViewport();
+        const scrollTopBefore = await scrollArea.evaluate((element) => element.scrollTop);
+
+        // 指のスワイプはブラウザごとに再現の手段が違うので、ホイールでサイドバーのスクロール部分を動かして同じ状態を作る。
+        await scrollArea.hover();
+        await page.mouse.wheel(0, 400);
+        await expect.poll(() => scrollArea.evaluate((element) => element.scrollTop), { message: "the sidebar scrolls" })
+            .toBeGreaterThan(scrollTopBefore);
+        await expect(contactLink).toBeInViewport({ ratio: 1 });
+
+        const formPagePromise = page.context().waitForEvent("page");
+        await contactLink.click();
+        const formPage = await formPagePromise;
+        await expect(formPage).toHaveURL(formUrl);
+        await formPage.close();
+    });
 });

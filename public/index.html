@@ -130,8 +130,9 @@
 
   <div id="sidebar-overlay" class="overlay"></div>
 
-  <!-- 役割は dialog。aside は dialog の役割を持てない要素なので、div にする。 -->
-  <div id="sidebar" class="sidebar" role="dialog" aria-modal="true" aria-labelledby="sidebar-title" aria-hidden="true" popover="manual">
+  <!-- 役割は dialog。aside は dialog の役割を持てない要素なので、div にする。
+       閉じている間も、閉じる動きのために描いたまま画面の外に置くので、inert を付けて Tab で中へ入れないようにする。開くときにアプリが外す。 -->
+  <div id="sidebar" class="sidebar" role="dialog" aria-modal="true" aria-labelledby="sidebar-title" aria-hidden="true" inert popover="manual">
     <div class="sidebar-sheet">
     <div class="sidebar-header">
       <div class="sidebar-title-group">
@@ -200,6 +201,16 @@
         <span data-i18n="settings">設定</span>
         <span class="sidebar-link-row-arrow" aria-hidden="true">›</span>
       </button>
+
+      <!-- フッターと同じ問い合わせフォーム。スマホではフッターが一覧のずっと下になるので、「絞り込み」からすぐ開けるここにも置く。
+           上の 2 行と同じ行の形にすると、サイドバーの中で次の階層が開くように見えるので、区切り線の下に、フッターと同じ下線付きの文字で置く。 -->
+      <div class="sidebar-contact">
+        <a id="sidebar-contact-link" class="sidebar-contact-link" href="https://forms.gle/FxxYbv999Ej665Ut7" target="_blank" rel="noopener noreferrer" data-i18n="contactForm">お問い合わせフォーム</a>
+      </div>
+      <!-- Tab でサイドバーの末尾に着いたことを知るための、大きさのない要素。ここにフォーカスが来たら先頭へ戻す。
+           リンクを Tab で飛ばす設定のブラウザでも、tabindex を付けた要素には止まるので、上のリンクを飛ばしたときもここに着く。
+           先頭で Shift+Tab を押したときは、ここへフォーカスを移してから、ブラウザに後ろ向きへ進ませる。 -->
+      <span id="sidebar-focus-guard" class="sidebar-focus-guard" tabindex="0"></span>
     </div>
 
     <div id="settings-sidebar-panel" class="sidebar-subpanel" aria-hidden="true" hidden>
@@ -402,7 +413,10 @@
     <footer class="site-footer">
       <p>
         <span data-i18n="footerUnofficial">本サイトは非公式のファンメイドです。掲載している動画・楽曲等の著作権は各権利者に帰属します。</span><br>
-        <span data-i18n="footerSource">YouTube 上の公開情報を参照しており、コンテンツの再配布は行いません。</span>
+        <span data-i18n="footerSource">YouTube 上の公開情報を参照しており、コンテンツの再配布は行いません。</span><br>
+        <!-- 文の中の「お問い合わせフォーム」だけをリンクにするため、文を 3 つのキーに分ける。間に空白を入れると日本語で隙間が出るので、1 行に続けて書く。
+             再生中の曲や一覧の位置を失わないよう、曲名リンクと同じく別タブで開く。 -->
+        <span data-i18n="footerContactLead">修正・削除のご依頼などは、</span><a class="site-footer-link" href="https://forms.gle/FxxYbv999Ej665Ut7" target="_blank" rel="noopener noreferrer" data-i18n="footerContactLink">お問い合わせフォーム</a><span data-i18n="footerContactTail">からご連絡ください。</span>
       </p>
     </footer>
   </div>

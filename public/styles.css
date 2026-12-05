@@ -629,6 +629,38 @@ body.hide-thumbs .thumb {
   line-height: 1;
 }
 
+/*
+ * 問い合わせフォームへのリンク。パネルを開く上の行とは別の付記として、区切り線の下に、フッターと同じ薄い色の下線付きの文字で置く。
+ * 文中ではなく単独で置くリンクなので、見た目は文字だけのまま、押せる高さを「条件をクリア」と同じ 32px にする。
+ */
+.sidebar-contact {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color);
+}
+.sidebar-contact-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--text-mute);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sidebar-contact-link:hover { color: var(--text-color); }
+/*
+ * 末尾の番兵は中身のない要素なので大きさを持たない。フォーカスはすぐ別の要素へ移るので、枠も出さない。
+ * 絞り込みの末尾にそのまま置くと、Tab で着いたときにブラウザがそこまでスクロールし、先頭へ戻した後もその位置に残る。
+ * 固定配置にして、スクロールする部分の外を基準に置き、フォーカスが来てもスクロールしないようにする。
+ * 要素はスクロールする部分の中に残し、設定などのパネルを開いている間は、一緒に操作できなくする。
+ */
+.sidebar-focus-guard {
+  position: fixed;
+  top: 0;
+  left: 0;
+  outline: none;
+}
+
 .sidebar-subpanel {
   position: absolute;
   inset: 0;
@@ -1807,6 +1839,14 @@ body.hide-thumbs .song-card { border-radius: 12px; }
 }
 
 .site-footer p { margin: 0; }
+
+/* 周りの文と同じ色のまま、下線で押せることを示す。訪問済みでも色を変えない。 */
+.site-footer-link {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.site-footer-link:hover { color: var(--text-color); }
 
 .site-footer::before {
   content: "";

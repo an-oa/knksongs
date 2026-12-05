@@ -39,6 +39,7 @@ export function collectUiElements(): AppUiElements {
         mainContent: document.querySelector(".main-content"),
         openSidebarBtn: document.getElementById("open-sidebar"),
         closeSidebarBtn: document.getElementById("close-sidebar"),
+        sidebarFocusGuard: document.getElementById("sidebar-focus-guard"),
         resultList: document.getElementById("resultList"),
         resultCount: document.getElementById("resultCount"),
         resultConditions: document.getElementById("resultConditions"),
