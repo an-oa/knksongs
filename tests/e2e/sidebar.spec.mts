@@ -156,6 +156,26 @@ test("sidebar native popover backdrop click closes and restores focus", async ({
     await expect(openButton).toBeFocused();
 });
 
+test("Tab skips the closed sidebar, before and after it is opened", async ({ page }) => {
+    // 閉じたサイドバーは、閉じる動きのために描いたまま画面の外に残る。
+    // Tab で入れると、見えない絞り込みを変えてしまう。
+    const searchBox = page.locator("#searchBox");
+    const isFocusInSidebar = () => page.evaluate(() => Boolean(document.activeElement?.closest("#sidebar")));
+
+    // 最初の画面で Tab を押すと、サイドバーより後ろにある検索欄へ進む。
+    await page.keyboard.press("Tab");
+    await expect(searchBox).toBeFocused();
+
+    await openSidebar(page);
+    await page.keyboard.press("Escape");
+    await expectSidebarPopoverClosed(page);
+
+    // サイドバーは文書の中で検索欄より前にあるので、検索欄から戻る方向に Tab を押しても入らない。
+    await searchBox.focus();
+    await page.keyboard.press("Shift+Tab");
+    expect(await isFocusInSidebar()).toBe(false);
+});
+
 test("sidebar Tab navigation stays in the active panel after switching panels", async ({ page }) => {
     await openSidebar(page);
     const states = [

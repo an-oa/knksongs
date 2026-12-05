@@ -287,10 +287,14 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
             })
         });
 
+        // index.html と同じく、閉じたサイドバーには inert を付けておく。
+        ui.el.sidebar.setAttribute("inert", "");
         controller.setupUIHandlers();
         invokeListener(openSidebarBtn, "click", {});
 
         assert.equal(ui.el.sidebar.getAttribute("aria-hidden"), "false");
+        assert.equal(ui.el.sidebar.hasAttribute("inert"), false);
+        assert.equal(document.activeElement, ui.el.closeSidebarBtn, "inert is removed before focus moves into the sidebar");
         assert.equal(openSidebarBtn.getAttribute("aria-expanded"), "true");
         assert.equal(mainContent.hasAttribute("inert"), true);
         assert.deepEqual(openChangeCalls, [true]);
@@ -298,6 +302,7 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
         invokeListener(overlay, "click", {});
 
         assert.equal(ui.el.sidebar.getAttribute("aria-hidden"), "true");
+        assert.equal(ui.el.sidebar.hasAttribute("inert"), true, "the closed sidebar stays off-screen, so Tab must not enter it");
         assert.equal(openSidebarBtn.getAttribute("aria-expanded"), "false");
         assert.equal(mainContent.hasAttribute("inert"), false);
         assert.deepEqual(openChangeCalls, [true, false]);

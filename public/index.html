@@ -130,8 +130,9 @@
 
   <div id="sidebar-overlay" class="overlay"></div>
 
-  <!-- 役割は dialog。aside は dialog の役割を持てない要素なので、div にする。 -->
-  <div id="sidebar" class="sidebar" role="dialog" aria-modal="true" aria-labelledby="sidebar-title" aria-hidden="true" popover="manual">
+  <!-- 役割は dialog。aside は dialog の役割を持てない要素なので、div にする。
+       閉じている間も、閉じる動きのために描いたまま画面の外に置くので、inert を付けて Tab で中へ入れないようにする。開くときにアプリが外す。 -->
+  <div id="sidebar" class="sidebar" role="dialog" aria-modal="true" aria-labelledby="sidebar-title" aria-hidden="true" inert popover="manual">
     <div class="sidebar-sheet">
     <div class="sidebar-header">
       <div class="sidebar-title-group">
