@@ -41,6 +41,7 @@ type StaticText = {
     settingsBack: string;
     /** 戻るボタンの読み上げ名。見えている文字 (settingsBack) を含める。理由は bookmarksBackLabel と同じ。 */
     settingsBackLabel: string;
+    contactForm: string;
     displayGroup: string;
     thumbnails: string;
     darkMode: string;
@@ -228,6 +229,7 @@ const JAPANESE_TEXT: UiText = {
         settings: "設定",
         settingsBack: "← 設定",
         settingsBackLabel: "設定を閉じて、絞り込み・設定に戻る",
+        contactForm: "お問い合わせフォーム",
         displayGroup: "表示",
         thumbnails: "サムネイル表示",
         darkMode: "ダークモード",
@@ -343,6 +345,7 @@ const ENGLISH_TEXT: UiText = {
         settings: "Settings",
         settingsBack: "← Settings",
         settingsBackLabel: "Close Settings and go back to filters & settings",
+        contactForm: "Contact form",
         displayGroup: "Display",
         thumbnails: "Thumbnails",
         darkMode: "Dark mode",

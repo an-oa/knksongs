@@ -340,6 +340,7 @@ test.describe("English browsers", () => {
         await expect(page.locator("#formatsList")).toContainText("Originals & Covers");
         await expect(page.locator("#dateFromYear option[value='']")).toHaveText("YYYY");
         await expect(page.locator("label[for='relayOnly']")).toContainText("Relay stream");
+        await expect(page.locator("#sidebar-contact-link")).toHaveText("Contact form");
 
         await expect(page.locator("#open-bookmark-panel")).toContainText("Bookmarks");
         await page.locator("#open-bookmark-panel").click();

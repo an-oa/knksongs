@@ -554,6 +554,8 @@ test.describe("on a phone", () => {
         expect(await heightOf("#clearBtn")).toBeGreaterThanOrEqual(24);
         expect(await heightOf("#dateFromYear")).toBeGreaterThanOrEqual(24);
         expect(await heightOf("label[for=relayOnly]")).toBeGreaterThanOrEqual(24);
+        // 問い合わせのリンクは見た目は文字だけだが、押せる高さは確保する。
+        expect(await heightOf("#sidebar-contact-link")).toBeGreaterThanOrEqual(24);
         expect(await page.locator("#dateFromYear").evaluate((select) => Number.parseFloat(getComputedStyle(select).fontSize)))
             .toBeGreaterThanOrEqual(getRequiredDateSelectFontSize(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)));
 

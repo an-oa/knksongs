@@ -158,7 +158,7 @@ test("sidebar native popover backdrop click closes and restores focus", async ({
 
 test("Tab skips the closed sidebar, before and after it is opened", async ({ page }) => {
     // 閉じたサイドバーは、閉じる動きのために描いたまま画面の外に残る。
-    // Tab で入れると、見えない絞り込みを変えてしまう。
+    // Tab で入れると、見えない絞り込みを変えたり、問い合わせフォームを別タブで開いたりしてしまう。
     const searchBox = page.locator("#searchBox");
     const isFocusInSidebar = () => page.evaluate(() => Boolean(document.activeElement?.closest("#sidebar")));
 
@@ -179,7 +179,7 @@ test("Tab skips the closed sidebar, before and after it is opened", async ({ pag
 test("sidebar Tab navigation stays in the active panel after switching panels", async ({ page }) => {
     await openSidebar(page);
     const states = [
-        { opener: null, first: "#close-sidebar", last: "#open-settings-panel" },
+        { opener: null, first: "#close-sidebar", last: "#sidebar-contact-link" },
         { opener: "#open-settings-panel", first: "#close-settings-panel", last: "#theme-toggle" },
         { opener: "#open-bookmark-panel", first: "#close-bookmark-panel", last: "#bookmark-panel-export-btn" }
     ];
@@ -200,4 +200,41 @@ test("sidebar Tab navigation stays in the active panel after switching panels", 
             await expect(page.locator(opener)).toBeFocused();
         }
     }
+});
+
+test.describe("short phone screen", () => {
+    // iPhone SE で Safari のツールバーが出ているときの表示領域。
+    test.use({ viewport: { width: 375, height: 549 } });
+
+    test("the contact link is reached by scrolling the sidebar down and opens the form in a new tab", async ({ page }) => {
+        const formUrl = "https://forms.gle/FxxYbv999Ej665Ut7";
+        // 新しいタブには page の通信の差し替えが効かないので、コンテキストで差し替え、本物のフォームへ通信しない。
+        await page.context().route(formUrl, (route) => route.fulfill({ contentType: "text/html", body: "<title>contact form</title>" }));
+        await openSidebar(page);
+
+        // 短い画面では、絞り込み・ブックマーク・設定を先に見せ、問い合わせはその下へスクロールして見る。
+        const contactLink = page.locator("#sidebar").getByRole("link", { name: "お問い合わせフォーム", exact: true });
+        const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
+        // 開く途中のサイドバーは右へずれていて、リンクが表示領域の外にあると誤って判定しかねない。
+        // 右上の閉じるボタン全体が見えるまで待ち、滑り込み終えてから位置を確かめる。
+        await expect(page.locator("#close-sidebar")).toBeInViewport({ ratio: 1 });
+        const settingsBottom = await page.locator("#open-settings-panel").evaluate((element) => element.getBoundingClientRect().bottom);
+        const linkTop = await contactLink.evaluate((element) => element.getBoundingClientRect().top);
+        expect(linkTop, "the contact link is below the settings row").toBeGreaterThanOrEqual(settingsBottom);
+        await expect(contactLink).not.toBeInViewport();
+        const scrollTopBefore = await scrollArea.evaluate((element) => element.scrollTop);
+
+        // 指のスワイプはブラウザごとに再現の手段が違うので、ホイールでサイドバーのスクロール部分を動かして同じ状態を作る。
+        await scrollArea.hover();
+        await page.mouse.wheel(0, 400);
+        await expect.poll(() => scrollArea.evaluate((element) => element.scrollTop), { message: "the sidebar scrolls" })
+            .toBeGreaterThan(scrollTopBefore);
+        await expect(contactLink).toBeInViewport({ ratio: 1 });
+
+        const formPagePromise = page.context().waitForEvent("page");
+        await contactLink.click();
+        const formPage = await formPagePromise;
+        await expect(formPage).toHaveURL(formUrl);
+        await formPage.close();
+    });
 });

@@ -629,6 +629,26 @@ body.hide-thumbs .thumb {
   line-height: 1;
 }
 
+/*
+ * 問い合わせフォームへのリンク。パネルを開く上の行とは別の付記として、区切り線の下に、フッターと同じ薄い色の下線付きの文字で置く。
+ * 文中ではなく単独で置くリンクなので、見た目は文字だけのまま、押せる高さを「条件をクリア」と同じ 32px にする。
+ */
+.sidebar-contact {
+  margin-top: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color);
+}
+.sidebar-contact-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--text-mute);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.sidebar-contact-link:hover { color: var(--text-color); }
+
 .sidebar-subpanel {
   position: absolute;
   inset: 0;
