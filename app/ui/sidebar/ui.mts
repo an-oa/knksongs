@@ -285,7 +285,29 @@ export function createSidebarController(input: SidebarControllerInput) {
         if (!event.shiftKey && document.activeElement === last) {
             event.preventDefault();
             first.focus();
+            return;
         }
+        if (!event.shiftKey) wrapIfTabDidNotMove(event, sidebar, first);
+    }
+
+    /**
+     * Tab で次へ進めず、フォーカスが同じ要素に残ったときに、サイドバーの先頭へ戻す。
+     * 最後の要素がリンクのとき、リンクを Tab で飛ばす設定のブラウザ (Firefox の accessibility.tabfocus など) では、
+     * その手前で Tab を押しても進む先がなく、フォーカスがそこに止まる。どの要素を飛ばすかはページから分からないので、
+     * ブラウザが Tab を処理した後に、動いたかどうかで判定する。
+     * @param event Tab のキー入力
+     * @param sidebar サイドバーの要素
+     * @param first サイドバーの先頭の要素
+     */
+    function wrapIfTabDidNotMove(event: KeyboardEvent, sidebar: HTMLElement, first: HTMLElement): void {
+        const from = document.activeElement;
+        // サイドバーの上に開いたモーダルのダイアログの中など、サイドバーの外での Tab は扱わない。
+        if (!(from instanceof HTMLElement) || !sidebar.contains(from)) return;
+        setTimeout(() => {
+            // ほかの処理が Tab を取り消したときと、その間にサイドバーを閉じたときは、何もしない。
+            if (event.defaultPrevented || !sidebar.classList.contains("active")) return;
+            if (document.activeElement === from) first.focus();
+        }, 0);
     }
 
     return {

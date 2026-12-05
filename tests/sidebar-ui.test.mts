@@ -311,6 +311,39 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
     }
 });
 
+test("sidebar: Tab that leaves focus in place wraps to the first element, unless it was cancelled or moved", async () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        /** ブラウザが Tab を処理し終えるまで待つ。 */
+        const afterTab = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+        // リンクを Tab で飛ばす設定のブラウザでは、最後のリンクの手前で Tab を押しても、フォーカスが動かない。
+        ui.el.openBookmarkPanelBtn.focus();
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", shiftKey: false, defaultPrevented: false, preventDefault() {} });
+        await afterTab();
+        assert.equal(document.activeElement, ui.el.closeSidebarBtn, "focus that did not move wraps to the first element");
+
+        // ブラウザが次の要素へ動かしたときは、そのままにする。
+        ui.el.openBookmarkPanelBtn.focus();
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", shiftKey: false, defaultPrevented: false, preventDefault() {} });
+        ui.el.openSettingsPanelBtn.focus();
+        await afterTab();
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "focus moved by the browser stays");
+
+        // ほかの処理が Tab を取り消したときは、動かなくても戻さない。
+        ui.el.openBookmarkPanelBtn.focus();
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", shiftKey: false, defaultPrevented: true, preventDefault() {} });
+        await afterTab();
+        assert.equal(document.activeElement, ui.el.openBookmarkPanelBtn, "a cancelled Tab is left alone");
+    } finally {
+        restoreDom();
+    }
+});
+
 test("sidebar: native popover opens without fallback overlay and backdrop click closes", () => {
     const restoreDom = installFakeDom();
     try {
