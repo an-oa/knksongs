@@ -143,6 +143,11 @@ export function createSidebarController(input: SidebarControllerInput) {
 
         openBtn.addEventListener("click", openSidebarMenu);
         closeBtn.addEventListener("click", closeSidebarMenu);
+        // Tab でサイドバーの末尾の番兵に着いたら、先頭へ戻す。最後の要素は問い合わせのリンクなので、
+        // リンクを Tab で飛ばす設定のブラウザ (Firefox の accessibility.tabfocus など) では、最後の要素での折り返しを通らない。
+        // 番兵は tabindex を付けた要素なので、この設定でも Tab で止まる。ブラウザが実際にフォーカスを動かした後に働くので、
+        // キー入力とフォーカスの移動の順序には左右されない。
+        ui.el.sidebarFocusGuard?.addEventListener("focus", focusSidebarFirst);
         overlay.addEventListener("click", closeSidebarMenu);
         sidebar.addEventListener("click", (event) => {
             if (event.target === sidebar) closeSidebarMenu();
@@ -230,7 +235,8 @@ export function createSidebarController(input: SidebarControllerInput) {
             '[tabindex]:not([tabindex="-1"])'
         ].join(","));
         return Array.from(focusable).filter((element): element is HTMLElement => {
-            if (!(element instanceof HTMLElement)) return false;
+            // 末尾の番兵は、Tab で着いたことを知るためだけの要素なので、折り返し先にしない。
+            if (!(element instanceof HTMLElement) || element === ui.el.sidebarFocusGuard) return false;
             for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
                 if (ancestor.hasAttribute("inert") || ancestor.hidden) return false;
             }
@@ -268,6 +274,7 @@ export function createSidebarController(input: SidebarControllerInput) {
 
     /**
      * 開いているサイドバー内で Tab フォーカスを循環させる。
+     * 最後の要素をブラウザが Tab で飛ばすときは、ここでは折り返せない。そのときは、末尾の番兵に着いたところで先頭へ戻す。
      * @param event キー入力
      * @param sidebar サイドバーの要素
      */
@@ -285,29 +292,7 @@ export function createSidebarController(input: SidebarControllerInput) {
         if (!event.shiftKey && document.activeElement === last) {
             event.preventDefault();
             first.focus();
-            return;
         }
-        if (!event.shiftKey) wrapIfTabDidNotMove(event, sidebar, first);
-    }
-
-    /**
-     * Tab で次へ進めず、フォーカスが同じ要素に残ったときに、サイドバーの先頭へ戻す。
-     * 最後の要素がリンクのとき、リンクを Tab で飛ばす設定のブラウザ (Firefox の accessibility.tabfocus など) では、
-     * その手前で Tab を押しても進む先がなく、フォーカスがそこに止まる。どの要素を飛ばすかはページから分からないので、
-     * ブラウザが Tab を処理した後に、動いたかどうかで判定する。
-     * @param event Tab のキー入力
-     * @param sidebar サイドバーの要素
-     * @param first サイドバーの先頭の要素
-     */
-    function wrapIfTabDidNotMove(event: KeyboardEvent, sidebar: HTMLElement, first: HTMLElement): void {
-        const from = document.activeElement;
-        // サイドバーの上に開いたモーダルのダイアログの中など、サイドバーの外での Tab は扱わない。
-        if (!(from instanceof HTMLElement) || !sidebar.contains(from)) return;
-        setTimeout(() => {
-            // ほかの処理が Tab を取り消したときと、その間にサイドバーを閉じたときは、何もしない。
-            if (event.defaultPrevented || !sidebar.classList.contains("active")) return;
-            if (document.activeElement === from) first.focus();
-        }, 0);
     }
 
     return {

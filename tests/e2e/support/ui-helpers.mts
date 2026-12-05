@@ -34,6 +34,35 @@ export async function openSidebar(page: Page) {
 }
 
 /**
+ * 開いたサイドバーで Tab が止まるはずの要素を、文書の順に id で返す。
+ * 末尾の番兵は、着いたらすぐ先頭へ戻すので含めない。
+ * @param options.skipLinks リンクを Tab で飛ばす設定のブラウザで確かめるときは true
+ */
+export async function listSidebarTabStops(page: Page, options: { skipLinks: boolean }) {
+    return page.locator("#sidebar").evaluate((sidebar, skipLinks) => {
+        const candidates = sidebar.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]");
+        return Array.from(candidates).filter((element) => {
+            if (element.id === "sidebar-focus-guard" || element.tabIndex < 0) return false;
+            if (skipLinks && element instanceof HTMLAnchorElement) return false;
+            if (element.matches(":disabled") || element.closest("[inert], [hidden]")) return false;
+            return element.checkVisibility({ visibilityProperty: true });
+        }).map((element) => `#${element.id}`);
+    }, options.skipLinks);
+}
+
+/**
+ * Tab を指定の回数だけ押し、押すたびにフォーカスがある要素を id で返す。
+ */
+export async function pressTabRecordingFocus(page: Page, count: number) {
+    const visited: string[] = [];
+    for (let i = 0; i < count; i++) {
+        await page.keyboard.press("Tab");
+        visited.push(await page.evaluate(() => `#${document.activeElement?.id ?? ""}`));
+    }
+    return visited;
+}
+
+/**
  * サイドバーの設定パネルを開く。
  */
 export async function openSettingsPanel(page: Page) {

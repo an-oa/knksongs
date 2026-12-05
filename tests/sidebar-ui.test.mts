@@ -26,6 +26,9 @@ function createSidebarUiState() {
     const openBookmarkPanelBtn = document.createElement("button");
     const closeBookmarkPanelBtn = document.createElement("button");
     const closeBookmarkSidebarBtn = document.createElement("button");
+    // index.html と同じく、絞り込みの末尾に、Tab で着いたことを知るための番兵を置く。
+    const sidebarFocusGuard = document.createElement("span");
+    sidebarFocusGuard.setAttribute("tabindex", "0");
 
     openSidebarBtn.setAttribute("id", "open-sidebar");
     closeSidebarBtn.setAttribute("id", "close-sidebar");
@@ -35,7 +38,7 @@ function createSidebarUiState() {
     bookmarkSidebarPanel.hidden = true;
 
     sidebarHeader.append(closeSidebarBtn);
-    sidebarScrollArea.append(openBookmarkPanelBtn, openSettingsPanelBtn);
+    sidebarScrollArea.append(openBookmarkPanelBtn, openSettingsPanelBtn, sidebarFocusGuard);
     settingsSidebarPanel.append(closeSettingsPanelBtn, closeSettingsSidebarBtn);
     bookmarkSidebarPanel.append(closeBookmarkPanelBtn, closeBookmarkSidebarBtn);
     sidebar.append(sidebarHeader, sidebarScrollArea, settingsSidebarPanel, bookmarkSidebarPanel);
@@ -52,6 +55,7 @@ function createSidebarUiState() {
                 mainContent,
                 openSidebarBtn,
                 closeSidebarBtn,
+                sidebarFocusGuard,
                 settingsSidebarPanel,
                 bookmarkSidebarPanel,
                 openSettingsPanelBtn,
@@ -67,6 +71,7 @@ function createSidebarUiState() {
         },
         openSidebarBtn,
         closeSidebarBtn,
+        sidebarFocusGuard,
         overlay,
         mainContent
     };
@@ -311,34 +316,44 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
     }
 });
 
-test("sidebar: Tab that leaves focus in place wraps to the first element, unless it was cancelled or moved", async () => {
+test("sidebar: Tab is left to the browser until it reaches the end guard, which wraps to the first element", async () => {
     const restoreDom = installFakeDom();
     try {
-        const { ui, openSidebarBtn } = createSidebarUiState();
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
         const controller = createSidebarController({ ui, ...createSidebarDependencies() });
         controller.setupUIHandlers();
         invokeListener(openSidebarBtn, "click", {});
-        /** ブラウザが Tab を処理し終えるまで待つ。 */
-        const afterTab = () => new Promise((resolve) => setTimeout(resolve, 0));
+        let prevented = 0;
+        const tab = (shiftKey: boolean) => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            shiftKey,
+            preventDefault() {
+                prevented += 1;
+            }
+        });
 
-        // リンクを Tab で飛ばす設定のブラウザでは、最後のリンクの手前で Tab を押しても、フォーカスが動かない。
+        // 途中の要素での Tab は、ブラウザがフォーカスを動かす。動かすのがキー入力の後の処理になるブラウザもあるので、
+        // その前にこちらからフォーカスを動かさない。
         ui.el.openBookmarkPanelBtn.focus();
-        invokeListener(restoreDom.document, "keydown", { key: "Tab", shiftKey: false, defaultPrevented: false, preventDefault() {} });
-        await afterTab();
-        assert.equal(document.activeElement, ui.el.closeSidebarBtn, "focus that did not move wraps to the first element");
+        tab(false);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, ui.el.openBookmarkPanelBtn, "focus is left for the browser to move");
 
-        // ブラウザが次の要素へ動かしたときは、そのままにする。
-        ui.el.openBookmarkPanelBtn.focus();
-        invokeListener(restoreDom.document, "keydown", { key: "Tab", shiftKey: false, defaultPrevented: false, preventDefault() {} });
-        ui.el.openSettingsPanelBtn.focus();
-        await afterTab();
-        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "focus moved by the browser stays");
+        // 最後の要素を飛ばして番兵に着いたら、先頭へ戻す。
+        sidebarFocusGuard.focus();
+        invokeListener(sidebarFocusGuard, "focus", {});
+        assert.equal(document.activeElement, closeSidebarBtn, "reaching the end guard wraps to the first element");
 
-        // ほかの処理が Tab を取り消したときは、動かなくても戻さない。
-        ui.el.openBookmarkPanelBtn.focus();
-        invokeListener(restoreDom.document, "keydown", { key: "Tab", shiftKey: false, defaultPrevented: true, preventDefault() {} });
-        await afterTab();
-        assert.equal(document.activeElement, ui.el.openBookmarkPanelBtn, "a cancelled Tab is left alone");
+        // 番兵は折り返し先にしない。先頭で Shift+Tab を押すと、番兵の手前の最後の要素へ移る。
+        tab(true);
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "the end guard is not a target of the wrap");
+
+        // 最後の要素で Tab を押すと、ブラウザに任せずに先頭へ戻す。
+        tab(false);
+        assert.equal(prevented, 2);
+        assert.equal(document.activeElement, closeSidebarBtn);
     } finally {
         restoreDom();
     }

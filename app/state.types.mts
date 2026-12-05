@@ -54,6 +54,7 @@ export type AppUiElements = Partial<{
   mainContent: Element | null;
   openSidebarBtn: HTMLElement | null;
   closeSidebarBtn: HTMLElement | null;
+  sidebarFocusGuard: HTMLElement | null;
   resultList: HTMLElement | null;
   resultCount: HTMLElement | null;
   resultConditions: HTMLElement | null;

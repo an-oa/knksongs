@@ -3,7 +3,7 @@ import { test } from "./support/input-event-log.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { routeSongsJsonFixture } from "./support/songs-network.mts";
 import { createScrollableResultSongs } from "./support/song-fixtures.mts";
-import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, openSidebar, openSettingsPanel, waitForInitialLoad } from "./support/ui-helpers.mts";
+import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, listSidebarTabStops, openSidebar, openSettingsPanel, pressTabRecordingFocus, waitForInitialLoad } from "./support/ui-helpers.mts";
 
 /**
  * 日付の絞り込みを検証するため、2024/02/10・03/05・03/20 の 3 曲を用意する。
@@ -174,6 +174,18 @@ test("Tab skips the closed sidebar, before and after it is opened", async ({ pag
     await searchBox.focus();
     await page.keyboard.press("Shift+Tab");
     expect(await isFocusInSidebar()).toBe(false);
+});
+
+test("Tab from the first control goes through every sidebar control and back to the first", async ({ page }) => {
+    await openSidebar(page);
+
+    // 開いた直後のフォーカスは、先頭の閉じるボタンにある。そこから Tab だけで、絞り込みの項目を順にすべて通り、先頭へ戻る。
+    await expect(page.locator("#close-sidebar")).toBeFocused();
+    const stops = await listSidebarTabStops(page, { skipLinks: false });
+    expect(stops[0]).toBe("#close-sidebar");
+    expect(stops).toContain("#sidebar-contact-link");
+    const visited = await pressTabRecordingFocus(page, stops.length);
+    expect(visited).toEqual([...stops.slice(1), stops[0]]);
 });
 
 test("sidebar Tab navigation stays in the active panel after switching panels", async ({ page }) => {

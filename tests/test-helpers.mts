@@ -21,8 +21,6 @@ type FakeEvent = {
     isPrimary?: boolean;
     button?: number;
     preventDefault?: () => void;
-    /** ほかの処理がキー入力などを取り消したかどうか。 */
-    defaultPrevented?: boolean;
     stopPropagation?: () => void;
 };
 
