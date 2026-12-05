@@ -316,7 +316,7 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
     }
 });
 
-test("sidebar: Tab is left to the browser until it reaches the end guard, which wraps to the first element", async () => {
+test("sidebar: Tab is left to the browser except at the ends, which go through the end guard", async () => {
     const restoreDom = installFakeDom();
     try {
         const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
@@ -331,6 +331,12 @@ test("sidebar: Tab is left to the browser until it reaches the end guard, which 
                 prevented += 1;
             }
         });
+        // ブラウザと同じく、番兵へフォーカスを移したら、その場で focus を知らせる。
+        const focusGuardWithoutEvent = sidebarFocusGuard.focus.bind(sidebarFocusGuard);
+        sidebarFocusGuard.focus = () => {
+            focusGuardWithoutEvent();
+            invokeListener(sidebarFocusGuard, "focus", {});
+        };
 
         // 途中の要素での Tab は、ブラウザがフォーカスを動かす。動かすのがキー入力の後の処理になるブラウザもあるので、
         // その前にこちらからフォーカスを動かさない。
@@ -342,18 +348,26 @@ test("sidebar: Tab is left to the browser until it reaches the end guard, which 
 
         // 最後の要素を飛ばして番兵に着いたら、先頭へ戻す。
         sidebarFocusGuard.focus();
-        invokeListener(sidebarFocusGuard, "focus", {});
         assert.equal(document.activeElement, closeSidebarBtn, "reaching the end guard wraps to the first element");
 
-        // 番兵は折り返し先にしない。先頭で Shift+Tab を押すと、番兵の手前の最後の要素へ移る。
+        // 先頭で Shift+Tab を押すと、番兵へフォーカスを移し、キー入力は取り消さずにブラウザへ渡す。
+        // 番兵から後ろ向きに進めるのはブラウザなので、ここでは番兵に置いたままにし、先頭へも戻さない。
         tab(true);
-        assert.equal(prevented, 1);
-        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "the end guard is not a target of the wrap");
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Shift+Tab is left for the browser to continue from the end guard");
 
-        // 最後の要素で Tab を押すと、ブラウザに任せずに先頭へ戻す。
+        // 最後の要素で Tab を押すと、ブラウザに任せずに先頭へ戻す。番兵は最後の要素として扱わない。
+        ui.el.openSettingsPanelBtn.focus();
         tab(false);
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, closeSidebarBtn, "the element before the end guard is the last one");
+
+        // 設定のパネルを開いている間は、番兵を操作できない。先頭で Shift+Tab を押すと、パネルの最後の要素へ移す。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        tab(true);
         assert.equal(prevented, 2);
-        assert.equal(document.activeElement, closeSidebarBtn);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn, "the end guard is not used behind a panel");
     } finally {
         restoreDom();
     }

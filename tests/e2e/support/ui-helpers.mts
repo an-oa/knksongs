@@ -51,12 +51,12 @@ export async function listSidebarTabStops(page: Page, options: { skipLinks: bool
 }
 
 /**
- * Tab を指定の回数だけ押し、押すたびにフォーカスがある要素を id で返す。
+ * Tab (key に Shift+Tab を渡せば Shift+Tab) を指定の回数だけ押し、押すたびにフォーカスがある要素を id で返す。
  */
-export async function pressTabRecordingFocus(page: Page, count: number) {
+export async function pressTabRecordingFocus(page: Page, count: number, key: "Tab" | "Shift+Tab" = "Tab") {
     const visited: string[] = [];
     for (let i = 0; i < count; i++) {
-        await page.keyboard.press("Tab");
+        await page.keyboard.press(key);
         visited.push(await page.evaluate(() => `#${document.activeElement?.id ?? ""}`));
     }
     return visited;

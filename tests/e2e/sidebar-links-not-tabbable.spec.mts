@@ -26,13 +26,40 @@ test("Tab from the first control goes around the sidebar when the browser skips 
     expect(stops.at(-1)).toBe("#open-settings-panel");
     const visited = await pressTabRecordingFocus(page, stops.length);
     expect(visited).toEqual([...stops.slice(1), stops[0]]);
+
+    // Shift+Tab では、飛ばされるリンクではなく「設定」の行から逆の順にすべて通り、先頭へ戻る。
+    const visitedBackward = await pressTabRecordingFocus(page, stops.length, "Shift+Tab");
+    expect(visitedBackward).toEqual([...stops].reverse());
+});
+
+test("Shift+Tab from the first control goes to the settings row, so Enter opens the settings panel", async ({ page }) => {
+    const formUrl = "https://forms.gle/FxxYbv999Ej665Ut7";
+    // 誤ってリンクが開いたときも、本物のフォームへ通信しない。
+    await page.context().route(formUrl, (route) => route.fulfill({ contentType: "text/html", body: "<title>contact form</title>" }));
+    await openSidebar(page);
+
+    // 「設定」の行から Tab で先頭へ戻り、Shift+Tab で「設定」の行へ戻ってから Enter を押す。
+    // リンクを飛ばす設定なので、見えないところでリンクにフォーカスを移して、問い合わせフォームを開かない。
+    const settingsRow = page.locator("#open-settings-panel");
+    await expect(page.locator("#close-sidebar")).toBeFocused();
+    for (let i = 0; i < 40 && !(await settingsRow.evaluate((element) => element === document.activeElement)); i++) {
+        await page.keyboard.press("Tab");
+    }
+    await expect(settingsRow).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.locator("#close-sidebar")).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(settingsRow).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#settings-sidebar-panel")).toBeVisible();
+    expect(page.context().pages(), "no tab is opened for the contact form").toHaveLength(1);
 });
 
 test.describe("short phone screen", () => {
     // iPhone SE で Safari のツールバーが出ているときの表示領域。絞り込みの末尾は、スクロールしないと見えない。
     test.use({ viewport: { width: 375, height: 549 } });
 
-    test("wrapping to the first control keeps the sidebar scroll position", async ({ page }) => {
+    test("wrapping to the first control and back keeps the sidebar scroll position", async ({ page }) => {
         await openSidebar(page);
         const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
         const readScrollTop = () => scrollArea.evaluate((element) => element.scrollTop);
@@ -53,5 +80,13 @@ test.describe("short phone screen", () => {
         await expect(page.locator("#close-sidebar")).toBeFocused();
         expect(await readScrollTop()).toBe(scrollTopAtSettings);
         await expect(page.locator("#clearBtn")).toBeInViewport({ ratio: 1 });
+
+        // Shift+Tab で「設定」の行へ戻る。飛ばされるリンクへ移って、末尾までスクロールすることもない。
+        await page.keyboard.press("Shift+Tab");
+        await expect(settingsRow).toBeFocused();
+        expect(await readScrollTop()).toBe(scrollTopAtSettings);
+        await expect(page.locator("#sidebar-contact-link")).not.toBeInViewport();
+        await page.keyboard.press("Enter");
+        await expect(page.locator("#settings-sidebar-panel")).toBeVisible();
     });
 });

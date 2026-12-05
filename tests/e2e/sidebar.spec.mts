@@ -176,7 +176,7 @@ test("Tab skips the closed sidebar, before and after it is opened", async ({ pag
     expect(await isFocusInSidebar()).toBe(false);
 });
 
-test("Tab from the first control goes through every sidebar control and back to the first", async ({ page }) => {
+test("Tab and Shift+Tab from the first control go through every sidebar control and back to the first", async ({ page }) => {
     await openSidebar(page);
 
     // 開いた直後のフォーカスは、先頭の閉じるボタンにある。そこから Tab だけで、絞り込みの項目を順にすべて通り、先頭へ戻る。
@@ -186,6 +186,10 @@ test("Tab from the first control goes through every sidebar control and back to 
     expect(stops).toContain("#sidebar-contact-link");
     const visited = await pressTabRecordingFocus(page, stops.length);
     expect(visited).toEqual([...stops.slice(1), stops[0]]);
+
+    // Shift+Tab では、最後の問い合わせのリンクから逆の順にすべて通り、先頭へ戻る。
+    const visitedBackward = await pressTabRecordingFocus(page, stops.length, "Shift+Tab");
+    expect(visitedBackward).toEqual([...stops].reverse());
 });
 
 test("sidebar Tab navigation stays in the active panel after switching panels", async ({ page }) => {
