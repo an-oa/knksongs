@@ -1341,6 +1341,19 @@ input[type="text"][aria-invalid="true"] {
   border-color: var(--primary-color);
 }
 
+/*
+ * ブックマークの入出力の一覧は、選べる項目がなく、スクロールするときだけ Tab で止まる。
+ * 一覧はダイアログの左右いっぱいに広がり、外側に描く枠では左右が切れるので、内側に描く。
+ * 共通のフォーカスの指定は Tab で止まる要素だけに効くので、フォーカスがあるまま画面が広がり、
+ * Tab で止まらなくなったときも同じ枠を描くよう、枠そのものもここで指定する。
+ * 共通のフォーカスの指定より後に効くよう、同じ詳細度になるまで親のクラスを重ねる。
+ */
+.bookmark-transfer-dialog .bookmark-transfer-list:focus-visible {
+  outline: 3px solid var(--focus-ring-color);
+  outline-offset: -3px;
+  box-shadow: none;
+}
+
 @supports not (appearance: none) {
   .date-select { -webkit-appearance: none; -moz-appearance: none; appearance: none; }
 }

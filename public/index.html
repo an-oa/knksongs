@@ -141,7 +141,9 @@
       <button id="close-sidebar" class="close-btn" aria-label="閉じる" data-i18n-aria-label="close">&times;</button>
     </div>
 
-    <div class="sidebar-scroll-area">
+    <!-- 中身が収まらずスクロールするとき、Firefox はこの部分そのものも Tab で止まる場所にする。中の項目に Tab で進めば、
+         その項目が見える位置までスクロールし、項目にフォーカスがあるときも矢印キーでスクロールできるので、Tab の順から外す。 -->
+    <div class="sidebar-scroll-area" tabindex="-1">
       <div class="sidebar-actions">
         <button id="clearBtn" class="text-clear-btn" type="button" data-i18n="clearConditions">条件をクリア</button>
       </div>
@@ -218,7 +220,8 @@
         <button id="close-settings-panel" class="sidebar-subpanel-back" type="button" aria-label="設定を閉じて、絞り込み・設定に戻る" data-i18n-aria-label="settingsBackLabel" data-i18n="settingsBack">← 設定</button>
         <button id="close-settings-sidebar" class="close-btn" aria-label="閉じる" data-i18n-aria-label="close">&times;</button>
       </div>
-      <div class="sidebar-subpanel-body">
+      <!-- 絞り込みの部分と同じく、スクロールするときに Firefox が Tab で止まらないようにする。 -->
+      <div class="sidebar-subpanel-body" tabindex="-1">
         <!-- スイッチは小さいので、行全体を label にして、項目名を押しても切り替わるようにする。 -->
         <section class="sidebar-group">
           <div class="sidebar-group-header">
@@ -316,7 +319,8 @@
         <button id="close-bookmark-panel" class="sidebar-subpanel-back" type="button" aria-label="ブックマークを閉じて、絞り込み・設定に戻る" data-i18n-aria-label="bookmarksBackLabel" data-i18n="bookmarksBack">← ブックマーク</button>
         <button id="close-bookmark-sidebar" class="close-btn" aria-label="閉じる" data-i18n-aria-label="close">&times;</button>
       </div>
-      <div class="sidebar-subpanel-body">
+      <!-- 絞り込みの部分と同じく、スクロールするときに Firefox が Tab で止まらないようにする。 -->
+      <div class="sidebar-subpanel-body" tabindex="-1">
         <div id="bookmark-panel-create" class="bookmark-panel-create">
           <label class="visually-hidden" for="bookmark-panel-new-name" data-i18n="newBookmarkName">新規ブックマーク名</label>
           <input type="text" id="bookmark-panel-new-name" placeholder="新規ブックマーク名" data-i18n-placeholder="newBookmarkPlaceholder" maxlength="64">
