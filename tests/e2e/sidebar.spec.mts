@@ -3,7 +3,7 @@ import { test } from "./support/input-event-log.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { routeSongsJsonFixture } from "./support/songs-network.mts";
 import { createScrollableResultSongs } from "./support/song-fixtures.mts";
-import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, listSidebarTabStops, openSidebar, openSettingsPanel, pressTabRecordingFocus, waitForInitialLoad } from "./support/ui-helpers.mts";
+import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, listSidebarTabStops, openBookmarkPanel, openSidebar, openSettingsPanel, pressTabRecordingFocus, waitForInitialLoad } from "./support/ui-helpers.mts";
 
 /**
  * 日付の絞り込みを検証するため、2024/02/10・03/05・03/20 の 3 曲を用意する。
@@ -218,6 +218,21 @@ test("sidebar Tab navigation stays in the active panel after switching panels", 
     }
 });
 
+// Chromium と Linux の Orca では、キャレットのあるパネルを DOM から外すと、ブラウザが選択範囲をサイドバーの枠へ移し、
+// Orca が「設定」の行でフォーカスモードに切り替わって、開き直したパネルを ↓ で読めなくなる (ui/sidebar/subpanel)。
+test("closing a panel clears the selection left in it", async ({ page }) => {
+    await openSettingsPanel(page);
+    await page.locator("#theme-toggle-label").evaluate((label) => {
+        if (label.firstChild) document.getSelection()?.collapse(label.firstChild, 0);
+    });
+    expect(await page.evaluate(() => document.getSelection()?.rangeCount)).toBe(1);
+
+    await page.keyboard.press("Escape");
+
+    await expect(page.locator("#open-settings-panel")).toBeFocused();
+    expect(await page.evaluate(() => document.getSelection()?.rangeCount)).toBe(0);
+});
+
 test.describe("short phone screen", () => {
     // iPhone SE で Safari のツールバーが出ているときの表示領域。
     test.use({ viewport: { width: 375, height: 549 } });
@@ -252,5 +267,53 @@ test.describe("short phone screen", () => {
         const formPage = await formPagePromise;
         await expect(formPage).toHaveURL(formUrl);
         await formPage.close();
+    });
+
+    test("the filters keep their scroll position after a panel is opened over them and closed", async ({ page }) => {
+        await openSidebar(page);
+        await expect(page.locator("#close-sidebar")).toBeInViewport({ ratio: 1 });
+        const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
+        const openSettings = page.locator("#open-settings-panel");
+        const scrollTop = await scrollArea.evaluate((element) => {
+            element.scrollTop = element.scrollHeight;
+            return element.scrollTop;
+        });
+        expect(scrollTop, "the filters are scrolled down").toBeGreaterThan(0);
+        await expect(openSettings).toBeInViewport({ ratio: 1 });
+
+        await openSettings.click();
+        await expect(page.locator("#close-settings-panel")).toBeFocused();
+        // Chromium と Linux の Orca で、開き直したパネルを ↓ で読み進められなくなるのを避けるため、
+        // パネルを開いている間の絞り込みの部分と、閉じたパネルは、DOM から外している (ui/sidebar/subpanel)。
+        await expect(scrollArea).toHaveCount(0);
+        await page.locator("#close-settings-panel").click();
+
+        await expect(openSettings).toBeFocused();
+        await expect(page.locator("#settings-sidebar-panel")).toHaveCount(0);
+        expect(await scrollArea.evaluate((element) => element.scrollTop)).toBe(scrollTop);
+        await expect(openSettings).toBeInViewport({ ratio: 1 });
+    });
+
+    test("a long bookmark list keeps its scroll position after the panel is closed and opened again", async ({ page }) => {
+        await openBookmarkPanel(page);
+        for (let i = 1; i <= 12; i++) {
+            await page.locator("#bookmark-panel-new-name").fill(`list ${i}`);
+            await page.locator("#bookmark-panel-create-btn").click();
+        }
+        await expect(page.locator("#bookmark-list .bookmark-item")).toHaveCount(12);
+        // パネルは DOM から外して閉じるので、中身の箱のスクロールの位置は、外す前に覚えて戻す (ui/sidebar/subpanel)。
+        const panelBody = page.locator("#bookmark-sidebar-panel .sidebar-subpanel-body");
+        const scrollTop = await panelBody.evaluate((element) => {
+            element.scrollTop = element.scrollHeight;
+            return element.scrollTop;
+        });
+        expect(scrollTop, "the bookmark list is scrolled down").toBeGreaterThan(0);
+
+        await page.keyboard.press("Escape");
+        await expect(page.locator("#open-bookmark-panel")).toBeFocused();
+        await page.keyboard.press("Enter");
+
+        await expect(page.locator("#close-bookmark-panel")).toBeFocused();
+        expect(await panelBody.evaluate((element) => element.scrollTop)).toBe(scrollTop);
     });
 });

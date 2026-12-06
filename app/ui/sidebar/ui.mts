@@ -31,6 +31,8 @@ export function createSidebarController(input: SidebarControllerInput) {
         getPanel: () => ui.el.settingsSidebarPanel,
         getSidebar: () => ui.el.sidebar,
         getBackgroundElements: () => [ui.el.sidebarHeader, ui.el.sidebarScrollArea],
+        // 見出しは、サイドバーの名前として参照しているので外さない。
+        getBackgroundToDetach: () => ui.el.sidebarScrollArea,
         getOpener: () => ui.el.openSettingsPanelBtn,
         state: settingsPanelUi
     });

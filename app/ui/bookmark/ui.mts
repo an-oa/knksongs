@@ -74,6 +74,8 @@ export function createBookmarkUiController({ data, ui, callbacks }: BookmarkUiCo
         getPanel: () => ui.el.bookmarkSidebarPanel,
         getSidebar: () => ui.el.sidebar,
         getBackgroundElements: () => [ui.el.sidebarHeader, ui.el.sidebarScrollArea],
+        // 見出しは、サイドバーの名前として参照しているので外さない。
+        getBackgroundToDetach: () => ui.el.sidebarScrollArea,
         getOpener: () => ui.el.openBookmarkPanelBtn,
         state: bookmarkPanelUi
     });

@@ -534,6 +534,12 @@ function createAppControllers() {
      */
     function applyLanguageText(language: SiteLanguage): void {
         applyStaticUiText(document, language);
+        // 閉じているサイドバーのパネルと、パネルを開いている間の絞り込みの部分は、DOM から外している (ui/sidebar/subpanel)。
+        // 文書からは届かないので、外している要素ごとに書く。
+        const { settingsSidebarPanel, bookmarkSidebarPanel, sidebarScrollArea } = appUiState.el;
+        for (const element of [settingsSidebarPanel, bookmarkSidebarPanel, sidebarScrollArea]) {
+            if (element && !element.isConnected) applyStaticUiText(element, language);
+        }
         resultCountController.render();
     }
 
