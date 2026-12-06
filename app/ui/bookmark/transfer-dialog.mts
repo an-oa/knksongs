@@ -190,6 +190,8 @@ function createMenuItem(id: string): MenuItemParts {
 export function createBookmarkTransferDialogController() {
     let parts: DialogParts | null = null;
     let session: DialogSession | null = null;
+    // 一覧と各行の大きさが変わったら、一覧を Tab で止めるかを判定し直す。開いている間だけ見張る。
+    let listResizeObserver: ResizeObserver | null = null;
 
     /**
      * ダイアログの要素を作って body へ追加し、操作のイベントを登録する。
@@ -249,6 +251,9 @@ export function createBookmarkTransferDialogController() {
 
         selectAll.addEventListener("change", handleSelectAllChange);
         list.addEventListener("change", handleOptionChange);
+        // 一覧を押したときは tabindex を外し、余白を押しても一覧がフォーカスを取らないようにする。取ると、ブラウザによっては
+        // 次の Tab が押した位置の近くではなく一覧の先頭の項目へ進む。次にキーを押したとき、Tab の移り先が決まる前に付け直す (handleKeydown)。
+        list.addEventListener("pointerdown", () => list.removeAttribute("tabindex"));
         submitBtn.addEventListener("click", handleSubmit);
         cancelBtn.addEventListener("click", () => finish(null));
         menuBtn.addEventListener("click", () => {
@@ -295,10 +300,15 @@ export function createBookmarkTransferDialogController() {
     }
 
     /**
+     * キーを押すたびに、ブラウザが Tab の移り先を決める前に、一覧を Tab で止めるかを今の大きさで判定し直す。
      * Esc でメニュー、メニューが閉じていればダイアログだけを閉じ、サイドバーの Esc 処理へ伝えない。
      * @param event ダイアログ内で受け取ったキー入力
      */
     function handleKeydown(event: KeyboardEvent): void {
+        // ResizeObserver は次の描画の直前に呼ばれるので、大きさが変わってから描画までに押された Tab には間に合わない。
+        // 一覧を押したときに外した tabindex も、ここで付け直す。Tab のときに限らないのは、Playwright 同梱の Linux 版 WebKit が
+        // OS からの Shift+Tab の key を "Unidentified" にして届けるため。先に届く Shift の keydown で付け直せる。
+        updateListTabStop();
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
@@ -470,7 +480,22 @@ export function createBookmarkTransferDialogController() {
     }
 
     /**
-     * 選んでいる操作とチェック状態に合わせて、説明文・「すべて選択」・決定ボタン・▼ のメニューを更新する。
+     * 選べる項目がなく、一覧がスクロールするときだけ、一覧そのものを Tab で止まる場所にする。
+     * 一覧がスクロールするとき、Firefox は一覧そのものも Tab で止まる場所にする。選べる項目があれば、
+     * Tab で項目へ進むと見える位置までスクロールし、そこから矢印キーでもスクロールできるので、一覧は Tab の順から外す。
+     * 選べる項目がないと Tab で一覧の中へ入れないので、フォーカスを置いて矢印キーや PageDown でスクロールできるようにする。
+     * 収まっているときは、スクロールの必要がないので止めない。
+     */
+    function updateListTabStop(): void {
+        if (!parts || !session) return;
+        const hasEnabledOption = session.rows.some(({ input }) => !input.disabled);
+        const scrolls = parts.list.scrollHeight > parts.list.clientHeight;
+        parts.list.tabIndex = !hasEnabledOption && scrolls ? 0 : -1;
+    }
+
+    /**
+     * 選んでいる操作とチェック状態に合わせて、説明文・「すべて選択」・一覧の Tab での止まり方・決定ボタン・
+     * ▼ のメニューを更新する。
      */
     function renderState(): void {
         if (!parts || !session) return;
@@ -490,6 +515,7 @@ export function createBookmarkTransferDialogController() {
             input.disabled = allItemsChosen || option.disabled;
             item.classList.toggle("bookmark-transfer-option-disabled", input.disabled);
         });
+        updateListTabStop();
         const selectableCount = allItemsChosen ? 0 : rows.filter(({ option }) => !option.disabled).length;
         const selectedCount = selectedIds.size;
         parts.selectAll.disabled = selectableCount === 0;
@@ -581,6 +607,8 @@ export function createBookmarkTransferDialogController() {
         if (!current || !parts) return;
         session = null;
         closeMenu();
+        listResizeObserver?.disconnect();
+        listResizeObserver = null;
         if (parts.dialog.open) parts.dialog.close();
         parts.list.replaceChildren();
         const returnFocusEl = current.request.returnFocusEl;
@@ -649,6 +677,11 @@ export function createBookmarkTransferDialogController() {
             };
             renderState();
             current.dialog.showModal();
+            // 開く前は大きさがなく、スクロールするかを判定できない。表示した直後の大きさで判定し、その後の変化でも判定し直す。
+            updateListTabStop();
+            listResizeObserver = new ResizeObserver(updateListTabStop);
+            listResizeObserver.observe(current.list);
+            rows.forEach(({ item }) => listResizeObserver?.observe(item));
             // 選べる項目がない場合は、破壊的な操作ではなくキャンセルへフォーカスを置く。
             (current.selectAll.disabled ? current.cancelBtn : current.selectAll).focus();
         });

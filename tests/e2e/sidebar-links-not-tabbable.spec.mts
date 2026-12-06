@@ -65,7 +65,6 @@ test.describe("short phone screen", () => {
         const readScrollTop = () => scrollArea.evaluate((element) => element.scrollTop);
 
         // 開いた直後から Tab だけで「設定」の行まで進める。問い合わせのリンクは、まだ表示領域の外にある。
-        // この画面では、スクロールできる絞り込みの部分にも Firefox が Tab で止まるので、押す回数は決めずに進める。
         const settingsRow = page.locator("#open-settings-panel");
         await expect(page.locator("#close-sidebar")).toBeFocused();
         for (let i = 0; i < 40 && !(await settingsRow.evaluate((element) => element === document.activeElement)); i++) {
