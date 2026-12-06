@@ -152,6 +152,11 @@ export function createSidebarController(input: SidebarControllerInput) {
         ui.el.sidebarFocusGuard?.addEventListener("focus", () => {
             if (!isFocusingGuardBeforeShiftTab) focusSidebarFirst();
         });
+        // スクロールする箱には、Firefox で Tab が止まらないよう tabindex="-1" を付けている。付けたままだと、余白を押したときに
+        // 箱がフォーカスを取り、ブラウザによっては次の Tab が、押した位置の近くではなく箱の先頭の項目へ進む。押したときは外して、
+        // ブラウザに押した位置から進ませる。次に Tab を押したとき、ブラウザが移り先を決める前に付け直す。
+        const scrollBoxes = Array.from(sidebar.querySelectorAll<HTMLElement>(".sidebar-scroll-area, .sidebar-subpanel-body"));
+        scrollBoxes.forEach((box) => box.addEventListener("pointerdown", () => box.removeAttribute("tabindex")));
         overlay.addEventListener("click", closeSidebarMenu);
         sidebar.addEventListener("click", (event) => {
             if (event.target === sidebar) closeSidebarMenu();
@@ -204,7 +209,12 @@ export function createSidebarController(input: SidebarControllerInput) {
                 }
                 closeSidebarMenu();
             }
-            if (event.key === "Tab") trapSidebarFocus(event, sidebar);
+            if (event.key === "Tab") {
+                scrollBoxes.forEach((box) => {
+                    box.tabIndex = -1;
+                });
+                trapSidebarFocus(event, sidebar);
+            }
         });
 
         bookmarkUiController.setupBookmarkHandlers();

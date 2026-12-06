@@ -251,6 +251,9 @@ export function createBookmarkTransferDialogController() {
 
         selectAll.addEventListener("change", handleSelectAllChange);
         list.addEventListener("change", handleOptionChange);
+        // 一覧を押したときは tabindex を外し、余白を押しても一覧がフォーカスを取らないようにする。取ると、ブラウザによっては
+        // 次の Tab が押した位置の近くではなく一覧の先頭の項目へ進む。次にキーを押したとき、Tab の移り先が決まる前に付け直す (handleKeydown)。
+        list.addEventListener("pointerdown", () => list.removeAttribute("tabindex"));
         submitBtn.addEventListener("click", handleSubmit);
         cancelBtn.addEventListener("click", () => finish(null));
         menuBtn.addEventListener("click", () => {
@@ -297,16 +300,15 @@ export function createBookmarkTransferDialogController() {
     }
 
     /**
-     * Tab では、ブラウザが移り先を決める前に、一覧を Tab で止めるかを今の大きさで判定し直す。
+     * キーを押すたびに、ブラウザが Tab の移り先を決める前に、一覧を Tab で止めるかを今の大きさで判定し直す。
      * Esc でメニュー、メニューが閉じていればダイアログだけを閉じ、サイドバーの Esc 処理へ伝えない。
      * @param event ダイアログ内で受け取ったキー入力
      */
     function handleKeydown(event: KeyboardEvent): void {
-        if (event.key === "Tab") {
-            // ResizeObserver は次の描画の直前に呼ばれるので、大きさが変わってから描画までに押された Tab には間に合わない。
-            updateListTabStop();
-            return;
-        }
+        // ResizeObserver は次の描画の直前に呼ばれるので、大きさが変わってから描画までに押された Tab には間に合わない。
+        // 一覧を押したときに外した tabindex も、ここで付け直す。Tab のときに限らないのは、Playwright 同梱の Linux 版 WebKit が
+        // OS からの Shift+Tab の key を "Unidentified" にして届けるため。先に届く Shift の keydown で付け直せる。
+        updateListTabStop();
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();

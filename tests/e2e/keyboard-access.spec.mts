@@ -139,6 +139,17 @@ async function expectKeyScrolls(page: Page, box: Locator, control: Locator, key 
 }
 
 /**
+ * サイドバーが開き終わるまで待つ。開く途中は画面の外から動いてくるので、測った位置がずれ、ポインタが画面の外を指す。
+ * @param page 操作するページ
+ */
+async function waitForSidebarToSettle(page: Page) {
+    await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) => {
+        const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+        return animation.playState === "running" && target instanceof Element && Boolean(target.closest("#sidebar"));
+    }).length), { message: "the sidebar finishes opening" }).toBe(0);
+}
+
+/**
  * 描画が 1 回終わるまで待つ。ResizeObserver は、描画のたびに、前に知らせた大きさとの違いを知らせる。
  * 大きさを続けて変えると、間に描画がないまま元の大きさへ戻り、変化が知らされないことがあるので、変えるたびに待つ。
  */
@@ -173,6 +184,59 @@ test.describe("scrolling boxes on a short phone screen", () => {
         await expectKeyScrolls(page, scrollArea, page.locator("#clearBtn"));
     });
 
+    test("after scrolling the filters with the wheel and clicking blank space, Tab goes on from the clicked place", async ({ page, browserName }) => {
+        await openSidebar(page);
+        await waitForSidebarToSettle(page);
+        const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
+        await expectOverflowing(scrollArea);
+        const readScrollTop = () => scrollArea.evaluate((element) => element.scrollTop);
+        const area = await scrollArea.boundingBox();
+        if (!area) throw new Error("the filters are not shown");
+        await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+        await page.mouse.wheel(0, 1000);
+        await expect.poll(() => scrollArea.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop),
+            { message: "the wheel scrolls the filters to the end" }).toBeLessThan(1);
+        const scrolledTop = await readScrollTop();
+
+        // 問い合わせのリンクと同じ行の、右側の余白を押す。押した位置から進むので、Tab で絞り込みの先頭の「条件をクリア」へ戻らず、
+        // スクロールの位置も変わらない。Shift+Tab では、絞り込みの部分の外へ出ない。
+        const clickBlankBesideContactLink = async () => {
+            const row = await page.locator(".sidebar-contact").boundingBox();
+            if (!row) throw new Error("the contact row is not shown");
+            await page.mouse.click(row.x + row.width - 8, row.y + row.height / 2);
+            await expect(scrollArea).not.toBeFocused();
+        };
+        await clickBlankBesideContactLink();
+        await page.keyboard.press("Tab");
+        // Chromium と WebKit は同じ行のリンクへ進む。Firefox はリンクの後ろから進み、サイドバーの末尾を越えて
+        // 見出しの「閉じる」へ戻る。どちらも tabindex を付ける前と同じ。
+        await expect(page.locator(browserName === "firefox" ? "#close-sidebar" : "#sidebar-contact-link")).toBeFocused();
+        expect(await readScrollTop()).toBe(scrolledTop);
+
+        await clickBlankBesideContactLink();
+        await page.keyboard.press("Shift+Tab");
+        expect(await scrollArea.evaluate((element) => element.contains(document.activeElement) && element !== document.activeElement),
+            "Shift+Tab stays inside the filters").toBe(true);
+        expect(await readScrollTop()).toBe(scrolledTop);
+    });
+
+    test("after clicking blank space in the filters, Shift+Tab does not stop on the filters box", async ({ page }) => {
+        await openSidebar(page);
+        await waitForSidebarToSettle(page);
+        const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
+        await expectOverflowing(scrollArea);
+
+        // 「条件をクリア」の行の左側の余白を押してから、Shift+Tab を押す。押した位置の前にあるのは絞り込みの部分そのものと、
+        // 見出しの「閉じる」なので、Firefox が箱を Tab で止まる場所にしていると、箱に止まる。
+        // 押したときに外した tabindex は、Tab を押したときに付け直すので、箱には止まらず「閉じる」へ移る。
+        const row = await page.locator(".sidebar-actions").boundingBox();
+        if (!row) throw new Error("the clear button row is not shown");
+        await page.mouse.click(row.x + 8, row.y + row.height / 2);
+        await expect(scrollArea).not.toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await expect(page.locator("#close-sidebar")).toBeFocused();
+    });
+
     test("Tab goes straight into a long bookmark panel and its export list, and arrow keys still scroll them", async ({ page }) => {
         await openBookmarkPanel(page);
         for (let i = 1; i <= 12; i++) {
@@ -201,6 +265,45 @@ test.describe("scrolling boxes on a short phone screen", () => {
         await page.keyboard.press("Tab");
         await expect(list.locator("input").first()).toBeFocused();
         await expectKeyScrolls(page, list, list.locator("input").first());
+    });
+
+    test("clicking blank space in a long bookmark panel or its export list leaves the box out of the Tab order", async ({ page }) => {
+        await openBookmarkPanel(page);
+        for (let i = 1; i <= 12; i++) {
+            await page.locator("#bookmark-panel-new-name").fill(`list ${i}`);
+            await page.locator("#bookmark-panel-create-btn").click();
+        }
+        await expect(page.locator("#bookmark-list .bookmark-item")).toHaveCount(12);
+        await waitForSidebarToSettle(page);
+
+        // ホイールで末尾までスクロールし、最後から 2 番目の行の高さで、項目のない余白を押す。箱にフォーカスが移らないので、
+        // 次のキーはブラウザが押した位置から進める。そのキーで tabindex="-1" を付け直し、Firefox でも次から箱に止まらない。
+        const clickBlankAndPressTab = async (box: Locator, items: Locator, side: "left" | "right") => {
+            const area = await box.boundingBox();
+            if (!area) throw new Error("the box is not shown");
+            await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+            await expect.poll(async () => {
+                await page.mouse.wheel(0, 1000);
+                return box.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
+            }, { message: "the wheel scrolls the box to the end" }).toBeLessThan(1);
+            const item = await items.nth((await items.count()) - 2).boundingBox();
+            if (!item) throw new Error("the item is not shown");
+            const x = side === "right" ? area.x + area.width - 12 : area.x + 4;
+            const y = item.y + item.height / 2;
+            expect(await box.evaluate((element, [px, py]) => element === document.elementFromPoint(px, py), [x, y]),
+                "the point is blank space of the box").toBe(true);
+            await page.mouse.click(x, y);
+            await expect(box).not.toBeFocused();
+            await page.keyboard.press("Tab");
+            await expect(box).not.toBeFocused();
+            await expect(box).toHaveAttribute("tabindex", "-1");
+        };
+        await clickBlankAndPressTab(page.locator("#bookmark-sidebar-panel .sidebar-subpanel-body"), page.locator("#bookmark-list .bookmark-item"), "right");
+
+        await page.locator("#bookmark-panel-export-btn").click();
+        const list = page.locator("#bookmark-transfer-list");
+        await expect(page.locator("#bookmark-transfer-select-all")).toBeFocused();
+        await clickBlankAndPressTab(list, list.locator("li"), "left");
     });
 
     test("Tab reaches an import list whose items are all locked, and PageDown scrolls it", async ({ page }) => {
