@@ -284,6 +284,14 @@ class FakeElement extends FakeEventTarget {
         return node;
     }
 
+    /** 親の中で、自身の位置へ指定された要素を入れ、自身を親から外す。文字列は扱わない。 */
+    replaceWith(...nodes: FakeElement[]) {
+        const parent = this.parentElement;
+        if (!parent) return;
+        nodes.forEach((node) => parent.insertBefore(node, this));
+        parent.removeChild(this);
+    }
+
     /** 自身または子孫に指定された要素があるか返す。 */
     contains(node: unknown): boolean {
         if (node === this) return true;
@@ -432,6 +440,28 @@ class FakeDocumentFragment extends FakeElement {
     }
 }
 
+/** 選択範囲のモック。範囲の両端の要素と、範囲を消す操作だけを扱う。 */
+class FakeSelection {
+    anchorNode: FakeElement | null = null;
+    focusNode: FakeElement | null = null;
+
+    /** ブラウザと同じく範囲を消し、両端を空にする。 */
+    removeAllRanges() {
+        this.anchorNode = null;
+        this.focusNode = null;
+    }
+}
+
+/** コメントのモック。実 DOM と違い、要素と同じく親の children に入る。 */
+class FakeComment extends FakeElement {
+    data: string;
+
+    constructor(data = "") {
+        super("#comment");
+        this.data = String(data);
+    }
+}
+
 /**
  * installFakeDom が設置した document を取得し、モック内部の型境界をここに集める。
  * body がモック要素である場合だけ返し、cleanup 後の実 DOM は操作しない。
@@ -454,6 +484,7 @@ function findElementById(root: FakeElement | null, id: string): FakeElement | nu
 
 /** テストで使うクラス・タグ・属性セレクターの判定を作る。 */
 function createMatcher(selector: string): (element: FakeElement) => boolean {
+    if (selector === "*") return (el) => !(el instanceof FakeComment);
     if (selector.includes(",")) {
         const matchers = selector.split(",").map((part) => createMatcher(part.trim()));
         return (el) => matchers.some((matches) => matches(el));
@@ -550,6 +581,7 @@ export function installFakeDom() {
     const head = new FakeElement("head");
     const documentElement = new FakeElement("html");
     documentElement._clientHeight = 720;
+    const selection = new FakeSelection();
     const document = Object.assign(new FakeEventTarget(), {
         body,
         head,
@@ -564,6 +596,16 @@ export function installFakeDom() {
         /** 子要素をまとめて移動する fragment を作る。 */
         createDocumentFragment() {
             return new FakeDocumentFragment();
+        },
+        /** 要素を外しておく位置の目印などに使うコメントを作る。 */
+        createComment(data: string) {
+            return new FakeComment(data);
+        },
+        /** 選択範囲。範囲を扱うテストでは、両端の要素を書き換える。 */
+        selection,
+        /** 文書の選択範囲を返す。 */
+        getSelection() {
+            return selection;
         },
         /** document 全体の一覧検索は従来どおり空配列を返す。 */
         querySelectorAll(): FakeElement[] {

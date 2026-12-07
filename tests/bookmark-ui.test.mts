@@ -847,9 +847,13 @@ test("bookmark ui: closing with restoreFocus returns focus to opener, or closes 
         firstHarness.controller.openBookmarkBrowser({
             returnFocusEl: firstHarness.ui.el.openBookmarkPanelBtn
         });
+        // 開いている間は、後ろの絞り込みの部分を DOM から外す (ui/sidebar/subpanel)。
+        assert.equal(firstHarness.ui.el.sidebarScrollArea.isConnected, false);
         firstHarness.controller.closeBookmarkModal({ restoreFocus: true });
 
         assert.equal(firstHarness.ui.el.bookmarkSidebarPanel.hidden, true);
+        assert.equal(firstHarness.ui.el.bookmarkSidebarPanel.isConnected, false);
+        assert.equal(firstHarness.ui.el.sidebarHeader.nextSibling, firstHarness.ui.el.sidebarScrollArea);
         assert.equal(document.activeElement, firstHarness.ui.el.openBookmarkPanelBtn);
 
         const secondHarness = createBookmarkHarness();

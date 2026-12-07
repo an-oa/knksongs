@@ -478,4 +478,26 @@ test.describe("language changed in another tab", () => {
 
         await expect(panelError).toHaveText("Import files can be up to 1 MB.");
     });
+
+    test("the filters behind the open panel and the closed settings panel are rewritten in English", async ({ page }) => {
+        await openWithEnglishNamedSongs(page, "");
+        await openBookmarkPanel(page);
+        // 開いているパネルの後ろの絞り込みの部分と、閉じているパネルは、DOM から外している (ui/sidebar/subpanel)。
+        await expect(page.locator("#sidebar .sidebar-scroll-area")).toHaveCount(0);
+        await expect(page.locator("#settings-sidebar-panel")).toHaveCount(0);
+
+        await switchToEnglishInAnotherTab(page);
+
+        await expect(page.locator("#close-bookmark-panel")).toHaveText("← Bookmarks");
+        await page.locator("#close-bookmark-panel").click();
+        await expect(page.locator("#clearBtn")).toHaveText("Clear filters");
+        await expect(page.locator("#relayOnly")).toHaveAccessibleName("Relay stream");
+        await expect(page.locator("#open-bookmark-panel")).toBeFocused();
+        const openSettings = page.locator("#open-settings-panel");
+        await expect(openSettings).toHaveAccessibleName("Settings");
+        await openSettings.click();
+        await expect(page.locator("#close-settings-panel")).toHaveText("← Settings");
+        await expect(page.locator("#close-settings-panel")).toHaveAccessibleName("Close Settings and go back to filters & settings");
+        await expect(page.locator("#theme-toggle")).toHaveAccessibleName("Dark mode");
+    });
 });

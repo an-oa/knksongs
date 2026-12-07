@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSidebarController } from "../app/ui/sidebar/ui.mts";
-import { installFakeDom, invokeListener } from "./test-helpers.mts";
+import { getFakeElement, installFakeDom, invokeListener } from "./test-helpers.mts";
 
 /**
  * サイドバーUIテスト用の最小状態を作る。
@@ -163,6 +163,104 @@ test("sidebar: escape closes settings panel, removes inert, and restores focus",
         assert.equal(ui.el.sidebarHeader.hasAttribute("inert"), false);
         assert.equal(ui.el.sidebarScrollArea.hasAttribute("inert"), false);
         assert.equal(document.activeElement, ui.el.openSettingsPanelBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
+// Chromium と Linux の Orca で、開き直したパネルを ↓ で読み進められなくなるのを避けるため、
+// 閉じているパネルと、パネルを開いている間の絞り込みの部分は、DOM から外しておく (ui/sidebar/subpanel)。
+test("sidebar: the closed panel and the filters behind an open panel are taken out and put back in place", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies()
+        });
+
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        ui.el.sidebarScrollArea.scrollTop = 120;
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, true);
+        assert.equal(ui.el.sidebarScrollArea.isConnected, false);
+        assert.equal(ui.el.sidebarHeader.isConnected, true, "the header names the sidebar");
+
+        invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, false);
+        assert.equal(ui.el.sidebarScrollArea.parentElement, ui.el.sidebar);
+        assert.equal(ui.el.sidebarHeader.nextSibling, ui.el.sidebarScrollArea);
+        assert.equal(ui.el.sidebarScrollArea.scrollTop, 120);
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn);
+
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+
+        assert.equal(ui.el.settingsSidebarPanel.parentElement, ui.el.sidebar);
+        assert.equal(ui.el.settingsSidebarPanel.hidden, false);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
+test("sidebar: a panel keeps the scroll position of the box inside it after it is closed and opened again", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        const panelBody = document.createElement("div");
+        ui.el.settingsSidebarPanel.append(panelBody);
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies()
+        });
+
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        panelBody.scrollTop = 80;
+        invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+        // ブラウザは、DOM から外した要素のスクロールの位置を失う。モックでも 0 にして、開き直したときに戻すかを見る。
+        panelBody.scrollTop = 0;
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+
+        assert.equal(panelBody.scrollTop, 80);
+    } finally {
+        restoreDom();
+    }
+});
+
+// Chromium と Linux の Orca では、キャレットのある部分を外すと、ブラウザが選択範囲をサイドバーの枠へ移し、
+// Orca が「設定」の行でフォーカスモードに切り替わる。外す部分にある選択範囲だけを消す (ui/sidebar/subpanel)。
+test("sidebar: the selection is cleared only when it is in the part taken out of the page", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, mainContent } = createSidebarUiState();
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies()
+        });
+        const { selection } = restoreDom.document;
+
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        selection.anchorNode = getFakeElement(mainContent);
+        selection.focusNode = getFakeElement(mainContent);
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(selection.anchorNode, getFakeElement(mainContent), "a selection outside the filters is kept");
+
+        selection.anchorNode = getFakeElement(ui.el.closeSettingsSidebarBtn);
+        selection.focusNode = getFakeElement(ui.el.closeSettingsSidebarBtn);
+        invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+        assert.equal(selection.anchorNode, null);
+        assert.equal(selection.focusNode, null);
+
+        selection.anchorNode = getFakeElement(ui.el.openSettingsPanelBtn);
+        selection.focusNode = getFakeElement(ui.el.openSettingsPanelBtn);
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(selection.anchorNode, null, "a selection in the filters is cleared when they are taken out");
     } finally {
         restoreDom();
     }
