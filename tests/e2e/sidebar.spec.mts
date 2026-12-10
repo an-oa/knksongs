@@ -218,10 +218,13 @@ test("sidebar Tab navigation stays in the active panel after switching panels", 
     }
 });
 
-// Chromium と Linux の Orca では、キャレットのあるパネルを DOM から外すと、ブラウザが選択範囲をサイドバーの枠へ移し、
-// Orca が「設定」の行でフォーカスモードに切り替わって、開き直したパネルを ↓ で読めなくなる (ui/sidebar/subpanel)。
+// キャレットのあるパネルを DOM から外すと、ブラウザが選択範囲をサイドバーの枠へ移し、Linux の Orca は読む位置をそこへ移して、
+// 戻った行から続きを読めなくなる (ui/sidebar/subpanel)。パネルは戻った後の描画で外すので、消えるのを待って見る。
 test("closing a panel clears the selection left in it", async ({ page }) => {
     await openSettingsPanel(page);
+    // 開いた後、背面の絞り込みの部分が外れるまで待つ。外れる前にパネルの中へ選択範囲を置くと、WebKit は外したときに
+    // 選択範囲をサイドバーの枠へ移すので、パネルに残った選択範囲を閉じたときに消すかを確かめられない。
+    await expect(page.locator(".sidebar-scroll-area")).toHaveCount(0);
     await page.locator("#theme-toggle-label").evaluate((label) => {
         if (label.firstChild) document.getSelection()?.collapse(label.firstChild, 0);
     });
@@ -230,7 +233,57 @@ test("closing a panel clears the selection left in it", async ({ page }) => {
     await page.keyboard.press("Escape");
 
     await expect(page.locator("#open-settings-panel")).toBeFocused();
-    expect(await page.evaluate(() => document.getSelection()?.rangeCount)).toBe(0);
+    await expect.poll(() => page.evaluate(() => document.getSelection()?.rangeCount)).toBe(0);
+});
+
+// Linux の Orca がフォーカスの移り先を読み、↑↓ の直後にマウスで移ったときも読む位置を見失わないよう、
+// 離れる側の部分は、フォーカスを移した後の描画で外す (ui/sidebar/subpanel)。
+test("moving to and from a panel puts focus on its target before the part being left is taken out", async ({ page }) => {
+    await openSidebar(page);
+    // 移り先にフォーカスが来た時点で、離れる側の部分がまだページにあるかを記録する。
+    // 開くときの移り先は戻るボタンで、離れるのは絞り込みの部分。戻るときの移り先は行で、離れるのはそのパネル。
+    await page.evaluate(() => {
+        const log: string[] = [];
+        window.__knkPanelMoveLog = log;
+        document.addEventListener("focusin", (event) => {
+            if (!(event.target instanceof Element)) return;
+            const match = /^(open|close)-(settings|bookmark)-panel$/.exec(event.target.id);
+            if (!match) return;
+            const [, kind, name] = match;
+            const leaving = kind === "close" ? ".sidebar-scroll-area" : `#${name}-sidebar-panel`;
+            log.push(`${event.target.id}: ${document.querySelector(leaving) !== null}`);
+        });
+    });
+    const isGone = (selector: string) => page.evaluate((s) => document.querySelector(s) === null, selector);
+
+    for (const name of ["settings", "bookmark"]) {
+        await page.locator(`#open-${name}-panel`).focus();
+        await page.keyboard.press("Enter");
+        await expect(page.locator(`#close-${name}-panel`)).toBeFocused();
+        await expect.poll(() => isGone(".sidebar-scroll-area")).toBe(true);
+        if (name === "settings") await page.keyboard.press("Escape");
+        else await page.locator(`#close-${name}-panel`).click();
+        await expect(page.locator(`#open-${name}-panel`)).toBeFocused();
+        await expect.poll(() => isGone(`#${name}-sidebar-panel`)).toBe(true);
+    }
+
+    expect(await page.evaluate(() => window.__knkPanelMoveLog)).toEqual([
+        "open-settings-panel: false",
+        "close-settings-panel: true",
+        "open-settings-panel: true",
+        "open-bookmark-panel: false",
+        "close-bookmark-panel: true",
+        "open-bookmark-panel: true"
+    ]);
+});
+
+// パネルを開く行に aria-haspopup があると、Linux の Orca は、パネルから戻ってフォーカスが行へ移ったときにフォーカスモードへ切り替わり、
+// ↑↓ で続きを読めなくなる。パネルはダイアログでもないので付けない (docs/DESIGN.md)。
+// 行とパネルは、行き来した直後の短い間を除いて同時にページにないので、aria-controls も付けない。参照先がないことは axe のテストで見る。
+test("the rows that open the panels do not declare a popup", async ({ page }) => {
+    for (const name of ["settings", "bookmark"]) {
+        await expect(page.locator(`#open-${name}-panel`)).not.toHaveAttribute("aria-haspopup");
+    }
 });
 
 test.describe("short phone screen", () => {
@@ -315,5 +368,53 @@ test.describe("short phone screen", () => {
 
         await expect(page.locator("#close-bookmark-panel")).toBeFocused();
         expect(await panelBody.evaluate((element) => element.scrollTop)).toBe(scrollTop);
+    });
+});
+
+test.describe("touch", () => {
+    test.use({ hasTouch: true });
+
+    // パネルから戻った後、DOM から外すまでの間は、パネルを透明にして押せないようにする (ui/sidebar/subpanel)。
+    // タッチ向けの表示では、ブックマークの名前変更・削除のボタンに pointer-events: auto を付けているので、そのボタンにも届かないことを見る。
+    test("a touch right after leaving the bookmark panel does not reach the buttons in the panel waiting to be taken out", async ({ page }) => {
+        await openBookmarkPanel(page);
+        test.skip(
+            !await page.evaluate(() => matchMedia("(hover: none), (pointer: coarse)").matches),
+            "このブラウザでは、タッチを有効にしても、タッチ向けの表示にならない"
+        );
+        await page.locator("#bookmark-panel-new-name").fill("list 1");
+        await page.locator("#bookmark-panel-create-btn").click();
+        const renameButton = page.locator("#bookmark-list .bookmark-rename-btn").first();
+        await expect(renameButton).toBeVisible();
+        expect(await renameButton.evaluate((element) => getComputedStyle(element).pointerEvents)).toBe("auto");
+        const box = await renameButton.boundingBox();
+        if (!box) throw new Error("The rename button has no bounding box");
+        const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+        // 描画の予約を止めて、パネルを外すのを待つ間を作る。
+        await page.evaluate(() => {
+            const held: FrameRequestCallback[] = [];
+            const original = window.requestAnimationFrame.bind(window);
+            window.requestAnimationFrame = (callback) => {
+                held.push(callback);
+                return held.length;
+            };
+            window.__knkReleaseFrames = () => {
+                window.requestAnimationFrame = original;
+                for (const callback of held.splice(0)) original(callback);
+            };
+        });
+        await page.locator("#close-bookmark-panel").tap();
+        await expect(page.locator("#open-bookmark-panel")).toBeFocused();
+        await expect(page.locator("#bookmark-sidebar-panel")).toHaveClass(/sidebar-part-leaving/);
+
+        const touched = await page.evaluate(({ x, y }) => {
+            const element = document.elementFromPoint(x, y);
+            return element?.closest("#bookmark-sidebar-panel") ? "the panel waiting to be taken out" : "something else";
+        }, center);
+        expect(touched).toBe("something else");
+
+        await page.evaluate(() => window.__knkReleaseFrames?.());
+        await expect(page.locator("#bookmark-sidebar-panel")).toHaveCount(0);
     });
 });

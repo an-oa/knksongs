@@ -1,10 +1,11 @@
 import { isImeComposingKeyEvent } from "../../lib/ime-key-event.mjs";
 import { createSidebarPopoverController } from "./popover.mjs";
-import { createSidebarSubpanelController } from "./subpanel.mjs";
+import { createSidebarSubpanelController, SIDEBAR_PART_LEAVING_CLASS } from "./subpanel.mjs";
 import type { AppUiState } from "../../state.types.mjs";
 
 type SidebarBookmarkUiController = {
     closeBookmarkModal: (options?: { restoreFocus?: boolean }) => void;
+    finishPendingPanelLeave: () => void;
     openBookmarkBrowser: (options?: { returnFocusEl?: HTMLElement | null }) => void;
     setupBookmarkHandlers: () => void;
     openBookmarkModal: (
@@ -199,12 +200,13 @@ export function createSidebarController(input: SidebarControllerInput) {
             // かな漢字変換を取り消す Esc は、入力の途中なので、パネルもサイドバーも閉じない。
             // モーダルのダイアログが開いている間の Esc は、そのダイアログを閉じる操作なので、ここでは扱わない。
             if (event.key === "Escape" && !isImeComposingKeyEvent(event) && !isModalDialogOpen()) {
-                if (ui.el.settingsSidebarPanel && !ui.el.settingsSidebarPanel.hidden) {
+                // 戻った直後に、外すのを待っているパネルは、もう閉じたものとして扱い、続く Esc でサイドバーを閉じる。
+                if (ui.el.settingsSidebarPanel && isOperable(ui.el.settingsSidebarPanel)) {
                     event.preventDefault();
                     closeSettingsPanel({ restoreFocus: true });
                     return;
                 }
-                if (ui.el.bookmarkSidebarPanel && !ui.el.bookmarkSidebarPanel.hidden) {
+                if (ui.el.bookmarkSidebarPanel && isOperable(ui.el.bookmarkSidebarPanel)) {
                     event.preventDefault();
                     bookmarkUiController.closeBookmarkModal({ restoreFocus: true });
                     return;
@@ -212,6 +214,11 @@ export function createSidebarController(input: SidebarControllerInput) {
                 closeSidebarMenu();
             }
             if (event.key === "Tab") {
+                // パネルから戻った直後、外すのを待っているパネルは、ブラウザの Tab の順にはまだ残っている。
+                // 戻る操作と間を空けずに Tab が届くと、ブラウザがそこへフォーカスを移し、パネルを外したときに、フォーカスが body へ落ちた。
+                // ブラウザがフォーカスを移す前に、待っている部分を外しておく（docs/DESIGN.md のサイドバーの節）。
+                settingsSubpanel.finishPendingLeave();
+                bookmarkUiController.finishPendingPanelLeave();
                 scrollBoxes.forEach((box) => {
                     box.tabIndex = -1;
                 });
@@ -259,13 +266,14 @@ export function createSidebarController(input: SidebarControllerInput) {
 
     /**
      * サイドバーの中の要素が、いま操作できる状態かを返す。
-     * inert や hidden の中にあるものと、表示されていないものは除く。
+     * inert や hidden の中にあるものと、表示されていないものは除く。パネルとの行き来で、外すのを待っている部分の中のものも除く。
      * @param element 確かめる要素
      * @returns 操作できれば true
      */
     function isOperable(element: HTMLElement): boolean {
         for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
             if (ancestor.hasAttribute("inert") || ancestor.hidden) return false;
+            if (ancestor.classList.contains(SIDEBAR_PART_LEAVING_CLASS)) return false;
         }
         const style = window.getComputedStyle(element);
         return style.display !== "none" && style.visibility !== "hidden";

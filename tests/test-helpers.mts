@@ -196,6 +196,15 @@ class FakeElement extends FakeEventTarget {
         return siblings[index + 1] || null;
     }
 
+    /** 実 DOM と同じく、後ろの兄弟のうち、コメントを除いた最初の要素を返す。 */
+    get nextElementSibling(): FakeElement | null {
+        if (!this.parentElement) return null;
+        const siblings = this.parentElement.children;
+        const index = siblings.indexOf(this);
+        if (index < 0) return null;
+        return siblings.slice(index + 1).find((sibling) => !(sibling instanceof FakeComment)) || null;
+    }
+
     get isConnected(): boolean {
         const body = getInstalledFakeDocument()?.body;
         if (!body) return false;
@@ -290,6 +299,21 @@ class FakeElement extends FakeEventTarget {
         if (!parent) return;
         nodes.forEach((node) => parent.insertBefore(node, this));
         parent.removeChild(this);
+    }
+
+    /** 親の中で、自身の直後へ指定された要素を入れる。文字列は扱わない。 */
+    after(...nodes: FakeElement[]) {
+        const parent = this.parentElement;
+        if (!parent) return;
+        // DOM と同じく、入れる要素を除いた、自身の後の最初の要素の前へ入れる。
+        const siblings = parent.children;
+        const next = siblings.slice(siblings.indexOf(this) + 1).find((sibling) => !nodes.includes(sibling)) || null;
+        nodes.forEach((node) => parent.insertBefore(node, next));
+    }
+
+    /** 親から自身を外す。親がなければ何もしない。 */
+    remove() {
+        this.parentElement?.removeChild(this);
     }
 
     /** 自身または子孫に指定された要素があるか返す。 */

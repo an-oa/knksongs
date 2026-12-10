@@ -8,4 +8,6 @@ interface Window {
   headerHiddenAtKeyboardFocusFrame?: boolean | null;
   __knkCardReorderAnimations?: { songKey: string; from: string; zIndex: string }[];
   __knkNativeDragStarts?: number;
+  __knkPanelMoveLog?: string[];
+  __knkReleaseFrames?: () => void;
 }
