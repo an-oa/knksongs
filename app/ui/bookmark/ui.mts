@@ -550,7 +550,8 @@ export function createBookmarkUiController({ data, ui, callbacks }: BookmarkUiCo
         bookmarkPanelUi.exitClosesSidebar = false;
         clearBookmarkPanelError();
         hideBookmarkPanel({ restoreFocus: options?.restoreFocus && !shouldCloseSidebar });
-        renderBookmarks();
+        // 一覧は開くときに必ず描き直すので、閉じるときは描き直さない。外すのを待っているパネルの中を作り変えると、
+        // 戻った直後に押した Tab の移り先を、読み上げないことが増えた（docs/DESIGN.md のサイドバーの節）。
         if (shouldCloseSidebar) {
             bookmarkPanelUi.returnFocusEl = null;
             onRequestCloseSidebar();
@@ -616,6 +617,8 @@ export function createBookmarkUiController({ data, ui, callbacks }: BookmarkUiCo
         openBookmarkBrowser,
         openBookmarkModal,
         closeBookmarkModal,
+        // 外すのを待っているブックマークのパネルを、すぐに外す。サイドバーで Tab を押したときに使う。
+        finishPendingPanelLeave: bookmarkSubpanel.finishPendingLeave,
         setActiveBookmark,
         clearActiveBookmark,
         notifyBookmarkSaveError,

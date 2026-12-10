@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSidebarController } from "../app/ui/sidebar/ui.mts";
-import { getFakeElement, installFakeDom, invokeListener } from "./test-helpers.mts";
+import { getFakeElement, installFakeAnimationFrames, installFakeDom, invokeListener } from "./test-helpers.mts";
 
 /**
  * サイドバーUIテスト用の最小状態を作る。
@@ -84,6 +84,7 @@ function createBookmarkUiMock(overrides: BookmarkUiMockOverrides = {}) {
     const openBookmarkCalls: Parameters<NonNullable<BookmarkUiMockOverrides["openBookmarkModal"]>>[] = [];
     const controller = {
         closeBookmarkModal() {},
+        finishPendingPanelLeave() {},
         openBookmarkBrowser() {},
         setupBookmarkHandlers() {},
         openBookmarkModal(...args: Parameters<NonNullable<BookmarkUiMockOverrides["openBookmarkModal"]>>) {
@@ -192,7 +193,7 @@ test("sidebar: the closed panel and the filters behind an open panel are taken o
 
         assert.equal(ui.el.settingsSidebarPanel.isConnected, false);
         assert.equal(ui.el.sidebarScrollArea.parentElement, ui.el.sidebar);
-        assert.equal(ui.el.sidebarHeader.nextSibling, ui.el.sidebarScrollArea);
+        assert.equal(ui.el.sidebarHeader.nextElementSibling, ui.el.sidebarScrollArea);
         assert.equal(ui.el.sidebarScrollArea.scrollTop, 120);
         assert.equal(document.activeElement, ui.el.openSettingsPanelBtn);
 
@@ -202,6 +203,264 @@ test("sidebar: the closed panel and the filters behind an open panel are taken o
         assert.equal(ui.el.settingsSidebarPanel.hidden, false);
         assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
     } finally {
+        restoreDom();
+    }
+});
+
+// Linux の Orca が移り先を読み、マウスで移ったときも読む位置を見失わないよう、離れる側の部分は、
+// フォーカスを移した後、描画を 2 回待ってから外す。見出しはすぐ背面にする (ui/sidebar/subpanel)。
+test("sidebar: the part being left is taken out two frames after focus moves", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies()
+        });
+
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        assert.equal(ui.el.sidebarHeader.getAttribute("inert"), "", "the header goes behind at once");
+        assert.equal(ui.el.sidebarScrollArea.isConnected, true);
+        assert.equal(ui.el.sidebarScrollArea.getAttribute("inert"), null);
+        frames.advanceFrame();
+        assert.equal(ui.el.sidebarScrollArea.isConnected, true);
+        frames.advanceFrame();
+        assert.equal(ui.el.sidebarScrollArea.isConnected, false);
+
+        invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn);
+        assert.equal(ui.el.sidebarScrollArea.getAttribute("inert"), null);
+        assert.equal(ui.el.sidebarHeader.getAttribute("inert"), null);
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, true);
+        assert.equal(ui.el.settingsSidebarPanel.classList.contains("sidebar-part-leaving"), true);
+        frames.advanceFrame();
+        frames.advanceFrame();
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, false);
+        assert.equal(ui.el.settingsSidebarPanel.hidden, true);
+        assert.equal(ui.el.settingsSidebarPanel.classList.contains("sidebar-part-leaving"), false);
+        assert.equal(frames.pendingCount, 0);
+    } finally {
+        frames.cleanup();
+        restoreDom();
+    }
+});
+
+// マウスで移ったのに Linux の Orca が気づかないと、Orca は外れた部分の後ろから読み進めようとする。外れた部分がシートの
+// 最後の要素だと、読む位置を見失い、↓↑ で何も読まなくなる。移り先は、離れる側の部分の直後に置く (ui/sidebar/subpanel)。
+test("sidebar: the part moved to is placed right after the part being left", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies()
+        });
+
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        // 戻った後に開き直したときも、パネルは絞り込みの部分の直後に入る。
+        for (let round = 0; round < 2; round += 1) {
+            invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+            assert.equal(ui.el.sidebarScrollArea.nextElementSibling, ui.el.settingsSidebarPanel);
+            frames.advanceFrame();
+            frames.advanceFrame();
+
+            invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+            assert.equal(ui.el.settingsSidebarPanel.nextElementSibling, ui.el.sidebarScrollArea);
+            frames.advanceFrame();
+            frames.advanceFrame();
+            assert.equal(ui.el.settingsSidebarPanel.isConnected, false);
+            assert.equal(ui.el.sidebarHeader.nextElementSibling, ui.el.sidebarScrollArea);
+        }
+    } finally {
+        frames.cleanup();
+        restoreDom();
+    }
+});
+
+// 外すのと戻すのを同じ処理で行うと、Chromium は中のオブジェクトを作り直さないので、外す前に戻すときは、外すのを取りやめる。
+test("sidebar: going back before the part is taken out keeps it in place", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies()
+        });
+
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+
+        assert.equal(ui.el.sidebarScrollArea.isConnected, true);
+        assert.equal(frames.pendingCount, 1, "only the panel waits to be taken out");
+
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+
+        assert.equal(ui.el.settingsSidebarPanel.classList.contains("sidebar-part-leaving"), false);
+        frames.advanceFrame();
+        frames.advanceFrame();
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, true);
+        assert.equal(ui.el.settingsSidebarPanel.hidden, false);
+        assert.equal(ui.el.sidebarScrollArea.isConnected, false);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+    } finally {
+        frames.cleanup();
+        restoreDom();
+    }
+});
+
+test("sidebar: closing the sidebar while a part waits to be taken out settles the panel at once", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies()
+        });
+
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        invokeListener(closeSidebarBtn, "click", {});
+
+        assert.equal(controller.isOpen(), false);
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, false);
+        assert.equal(ui.el.settingsSidebarPanel.hidden, true);
+        assert.equal(ui.el.sidebarScrollArea.isConnected, true);
+        assert.equal(ui.el.sidebarScrollArea.getAttribute("inert"), null);
+        assert.equal(ui.el.sidebarHeader.getAttribute("inert"), null);
+        assert.equal(frames.pendingCount, 0);
+    } finally {
+        frames.cleanup();
+        restoreDom();
+    }
+});
+
+// 外すのを待つ間も、離れる側の部分はページに残る。Tab の折り返しでは、その中の要素を操作できる要素に数えない。
+test("sidebar: Tab wraps within the part moved to while the part being left waits to be taken out", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const tab = (shiftKey: boolean) => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            shiftKey,
+            preventDefault() {
+                prevented += 1;
+            }
+        });
+
+        // パネルを開いた直後は、絞り込みの部分がまだページにある。先頭の戻るボタンで Shift+Tab を押すと、パネルの最後の要素へ移す。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(ui.el.sidebarScrollArea.isConnected, true);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        tab(true);
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn, "the filters waiting to be taken out are skipped");
+        tab(false);
+        assert.equal(prevented, 2);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        // Tab を押した時点で、待っていた絞り込みの部分は外している。
+        assert.equal(frames.pendingCount, 0);
+        assert.equal(ui.el.sidebarScrollArea.classList.contains("sidebar-part-leaving"), false);
+
+        // パネルから戻った直後は、パネルがまだページにある。絞り込みの最後の要素で Tab を押すと、先頭へ戻す。
+        invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, true);
+        ui.el.openSettingsPanelBtn.focus();
+        tab(false);
+        assert.equal(prevented, 3);
+        assert.equal(document.activeElement, closeSidebarBtn, "the panel waiting to be taken out is skipped");
+    } finally {
+        frames.cleanup();
+        restoreDom();
+    }
+});
+
+// Esc を続けて押すと、1 回目でパネルから戻り、2 回目でサイドバーを閉じる。2 回目が、パネルを外す前に届いたときも同じ。
+test("sidebar: Escape right after leaving a panel closes the sidebar while the panel waits to be taken out", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        frames.advanceFrame();
+        frames.advanceFrame();
+        const escape = () => invokeListener(restoreDom.document, "keydown", { key: "Escape", preventDefault() {} });
+
+        escape();
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn);
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, true, "the panel waits to be taken out");
+        assert.equal(controller.isOpen(), true);
+
+        escape();
+        assert.equal(controller.isOpen(), false, "the second Escape closes the sidebar");
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, false);
+        assert.equal(frames.pendingCount, 0);
+    } finally {
+        frames.cleanup();
+        restoreDom();
+    }
+});
+
+// 外すのを待っている部分は、ブラウザの Tab の順に残っている。Tab を素早く続けて押すと、ブラウザがそこへフォーカスを移し、
+// 外したときにフォーカスが body へ落ちる。Tab を押したときは、ブラウザがフォーカスを移す前に外す。
+test("sidebar: Tab takes out the parts waiting to be taken out before the browser moves focus", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn } = createSidebarUiState();
+        let finishedBookmarkPanel = 0;
+        const controller = createSidebarController({
+            ui,
+            ...createSidebarDependencies({
+                bookmarkUiController: createBookmarkUiMock({
+                    finishPendingPanelLeave() {
+                        finishedBookmarkPanel += 1;
+                    }
+                }).controller
+            })
+        });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        const tab = () => invokeListener(restoreDom.document, "keydown", { key: "Tab", shiftKey: false, preventDefault() {} });
+
+        // 開いた直後は、絞り込みの部分が外すのを待っている。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(ui.el.sidebarScrollArea.isConnected, true);
+        tab();
+        assert.equal(ui.el.sidebarScrollArea.isConnected, false);
+        assert.equal(frames.pendingCount, 0);
+
+        // 戻った直後は、パネルが外すのを待っている。
+        invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn);
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, true);
+        tab();
+        assert.equal(ui.el.settingsSidebarPanel.isConnected, false);
+        assert.equal(ui.el.settingsSidebarPanel.hidden, true);
+        assert.equal(frames.pendingCount, 0);
+        assert.equal(finishedBookmarkPanel, 2, "the bookmark panel is settled on each Tab too");
+    } finally {
+        frames.cleanup();
         restoreDom();
     }
 });
@@ -232,8 +491,8 @@ test("sidebar: a panel keeps the scroll position of the box inside it after it i
     }
 });
 
-// Chromium と Linux の Orca では、キャレットのある部分を外すと、ブラウザが選択範囲をサイドバーの枠へ移し、
-// Orca が「設定」の行でフォーカスモードに切り替わる。外す部分にある選択範囲だけを消す (ui/sidebar/subpanel)。
+// キャレットのある部分を外すと、ブラウザが選択範囲をサイドバーの枠へ移し、Linux の Orca は読む位置をそこへ移す。
+// 外す部分にある選択範囲だけを消す (ui/sidebar/subpanel)。
 test("sidebar: the selection is cleared only when it is in the part taken out of the page", () => {
     const restoreDom = installFakeDom();
     try {

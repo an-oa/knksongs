@@ -6,7 +6,7 @@ import { createSongFixture } from "./fixtures/song.mts";
 import type { BookmarkUiCallbacks } from "../app/ui/bookmark/ui.mts";
 import type { BookmarkPromptDialogRequest } from "../app/ui/bookmark/prompt-dialog.mts";
 import type { SiteLanguage } from "../app/lib/site-language.mts";
-import { installFakeDom, invokeListener } from "./test-helpers.mts";
+import { installFakeAnimationFrames, installFakeDom, invokeListener } from "./test-helpers.mts";
 
 /** 偽の確認・入力ダイアログで行う操作。submit は入力した値 (省略時は開いたときの値) で決定し、cancel は取り消す。 */
 type PromptDialogChoice =
@@ -39,10 +39,11 @@ function createBookmarkUiState() {
     bookmarkSidebarPanel.hidden = true;
     bookmarkPanelError.hidden = true;
 
+    // index.html と同じく、パネルを開くボタンは絞り込みの部分の中に置く。
+    sidebarScrollArea.append(openBookmarkPanelBtn);
     sidebar.append(
         sidebarHeader,
         sidebarScrollArea,
-        openBookmarkPanelBtn,
         bookmarkSidebarPanel
     );
     bookmarkSidebarPanel.append(
@@ -853,7 +854,7 @@ test("bookmark ui: closing with restoreFocus returns focus to opener, or closes 
 
         assert.equal(firstHarness.ui.el.bookmarkSidebarPanel.hidden, true);
         assert.equal(firstHarness.ui.el.bookmarkSidebarPanel.isConnected, false);
-        assert.equal(firstHarness.ui.el.sidebarHeader.nextSibling, firstHarness.ui.el.sidebarScrollArea);
+        assert.equal(firstHarness.ui.el.sidebarHeader.nextElementSibling, firstHarness.ui.el.sidebarScrollArea);
         assert.equal(document.activeElement, firstHarness.ui.el.openBookmarkPanelBtn);
 
         const secondHarness = createBookmarkHarness();
@@ -866,6 +867,36 @@ test("bookmark ui: closing with restoreFocus returns focus to opener, or closes 
         assert.equal(secondHarness.calls.requestCloseSidebar, 1);
         assert.notEqual(document.activeElement, secondHarness.ui.el.openBookmarkPanelBtn);
     } finally {
+        restoreDom();
+    }
+});
+
+// 外すのを待っているパネルの中を作り変えると、戻った直後に押した Tab の移り先を、読み上げないことが増えた。
+// 閉じるときは一覧をそのままにし、開くときに描き直す (ui/bookmark/ui)。
+test("bookmark ui: closing the panel leaves the list as it is, and opening renders it again", () => {
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, controller } = createBookmarkHarness();
+        controller.openBookmarkBrowser({ returnFocusEl: ui.el.openBookmarkPanelBtn });
+        frames.advanceFrame();
+        frames.advanceFrame();
+        const itemsBeforeClose = [...ui.el.bookmarkList.children];
+        assert.ok(itemsBeforeClose.length > 0);
+
+        controller.closeBookmarkModal({ restoreFocus: true });
+
+        assert.equal(ui.el.bookmarkSidebarPanel.isConnected, true, "the panel waits to be taken out");
+        assert.deepEqual([...ui.el.bookmarkList.children], itemsBeforeClose);
+        frames.advanceFrame();
+        frames.advanceFrame();
+        assert.equal(ui.el.bookmarkSidebarPanel.isConnected, false);
+
+        controller.openBookmarkBrowser({ returnFocusEl: ui.el.openBookmarkPanelBtn });
+        assert.equal(ui.el.bookmarkList.children.length, itemsBeforeClose.length);
+        assert.ok([...ui.el.bookmarkList.children].every((item) => !itemsBeforeClose.includes(item)), "opening renders the list again");
+    } finally {
+        frames.cleanup();
         restoreDom();
     }
 });

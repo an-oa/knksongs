@@ -194,12 +194,13 @@
         </div>
       </section>
 
-      <button id="open-bookmark-panel" class="sidebar-link-row" type="button" aria-haspopup="dialog" aria-controls="bookmark-sidebar-panel">
+      <!-- パネルを開く 2 つの行には aria-haspopup と aria-controls を付けない。理由は docs/DESIGN.md のサイドバーの節。 -->
+      <button id="open-bookmark-panel" class="sidebar-link-row" type="button">
         <span data-i18n="bookmarks">ブックマーク</span>
         <span class="sidebar-link-row-arrow" aria-hidden="true">›</span>
       </button>
 
-      <button id="open-settings-panel" class="sidebar-link-row" type="button" aria-haspopup="dialog" aria-controls="settings-sidebar-panel">
+      <button id="open-settings-panel" class="sidebar-link-row" type="button">
         <span data-i18n="settings">設定</span>
         <span class="sidebar-link-row-arrow" aria-hidden="true">›</span>
       </button>

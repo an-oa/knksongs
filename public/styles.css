@@ -674,6 +674,16 @@ body.hide-thumbs .thumb {
   display: none !important;
 }
 
+/* 閉じた後、DOM から外すまでの間は、読み上げソフトに残したまま、見えなくして押せないようにする。
+   タッチ向けの表示では、ブックマークの名前変更・削除のボタンに pointer-events: auto を付けているので、中の要素もすべて押せないようにする。 */
+.sidebar-subpanel.sidebar-part-leaving {
+  opacity: 0;
+}
+.sidebar-subpanel.sidebar-part-leaving,
+.sidebar-subpanel.sidebar-part-leaving * {
+  pointer-events: none !important;
+}
+
 .sidebar-subpanel-header {
   padding: 12px 16px;
   display: flex;
