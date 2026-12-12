@@ -730,6 +730,220 @@ test("sidebar: Tab is left to the browser except at the ends, which go through t
     }
 });
 
+// Playwright 同梱の Linux 版 WebKit は、OS から押した Shift+Tab の key を "Unidentified" にして届け、code は "Tab" にする。
+// key だけで判定していたときは、先頭で押してもサイドバーの中を回らず、フォーカスがページの外へ出ていた。
+test("sidebar: Shift+Tab whose key is Unidentified, as Linux WebKit sends it, is handled as Shift+Tab", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const keydown = (event: {
+            key: string;
+            code: string;
+            keyCode: number;
+            shiftKey: boolean;
+            isComposing?: boolean;
+            ctrlKey?: boolean;
+            altKey?: boolean;
+        }) =>
+            invokeListener(restoreDom.document, "keydown", {
+                ...event,
+                preventDefault() {
+                    prevented += 1;
+                }
+            });
+        const unidentifiedShiftTab = () => keydown({ key: "Unidentified", code: "Tab", keyCode: 9, shiftKey: true });
+
+        // Ctrl+Shift+Tab も key が "Unidentified" で届くが、ブラウザはページの中のフォーカスを動かさないので、こちらも動かさない。
+        assert.equal(document.activeElement, closeSidebarBtn);
+        keydown({ key: "Unidentified", code: "Tab", keyCode: 9, shiftKey: true, ctrlKey: true });
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, closeSidebarBtn, "Ctrl+Shift+Tab is left to the browser");
+
+        // Safari などで、Option を押しながらの Shift+Tab はフォーカスを動かす操作なので、先頭で押すと番兵へ移す。
+        keydown({ key: "Tab", code: "Tab", keyCode: 9, shiftKey: true, altKey: true });
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Option+Shift+Tab continues from the end guard");
+
+        // 先頭で押すと、key が "Tab" のときと同じく、番兵へ移してブラウザに任せる。押した箱から外した tabindex も付け直す。
+        closeSidebarBtn.focus();
+        ui.el.sidebarScrollArea.tabIndex = 0;
+        unidentifiedShiftTab();
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Shift+Tab continues from the end guard");
+        assert.equal(ui.el.sidebarScrollArea.tabIndex, -1, "the scroll box is taken out of the Tab order again");
+
+        // かな漢字変換の途中の Tab は、変換の側で扱う操作なので、最後の要素で押しても先頭へ戻さない。
+        ui.el.openSettingsPanelBtn.focus();
+        keydown({ key: "Tab", code: "Tab", keyCode: 229, shiftKey: false, isComposing: true });
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "a Tab during a conversion is left to the conversion");
+
+        // 設定のパネルの先頭で押すと、key が "Tab" のときと同じく、パネルの最後の要素へ移す。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        unidentifiedShiftTab();
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
+// Alt や Super を押しながらの Shift+Tab は、ブラウザや OS によって、フォーカスを動かさないことがある。
+// 先頭から番兵へ移した後にブラウザが動かさないと、見えない番兵に残り、次の Tab でページの外へ出ていた。
+test("sidebar: focus left on the end guard by a Shift+Tab the browser does not move goes back to the first control on keyup", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        const keydown = () => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            code: "Tab",
+            shiftKey: true,
+            altKey: true,
+            preventDefault() {}
+        });
+        const keyup = () => invokeListener(restoreDom.document, "keyup", { key: "Tab", code: "Tab", shiftKey: true, altKey: true });
+
+        // 先頭で押すと番兵へ移す。ブラウザが動かさないまま Tab を離したら、先頭へ戻す。
+        assert.equal(document.activeElement, closeSidebarBtn);
+        keydown();
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        keyup();
+        assert.equal(document.activeElement, closeSidebarBtn, "the focus left on the end guard goes back to the first control");
+
+        // ブラウザが番兵から後ろ向きに動かしたときは、離しても動かさない。
+        keydown();
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        ui.el.openSettingsPanelBtn.focus();
+        keyup();
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "the focus the browser moved is kept");
+
+        // 見出しの行の余白を押した後も、同じく先頭へ戻す。
+        invokeListener(ui.el.sidebar, "mousedown", { target: ui.el.sidebarHeader });
+        ui.el.openSettingsPanelBtn.blur();
+        keydown();
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        keyup();
+        assert.equal(document.activeElement, closeSidebarBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
+// Tab を押し続けたまま修飾キーを先に離すと、Tab を離す前に、繰り返しの Tab が Shift なしで届く。
+test("sidebar: a repeated Tab without Shift while focus is still on the end guard goes to the first control", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const keydown = (modifiers: { shiftKey: boolean; altKey: boolean }) => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            code: "Tab",
+            ...modifiers,
+            preventDefault() {
+                prevented += 1;
+            }
+        });
+
+        assert.equal(document.activeElement, closeSidebarBtn);
+        keydown({ shiftKey: true, altKey: true });
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        assert.equal(prevented, 0);
+        keydown({ shiftKey: false, altKey: false });
+        assert.equal(document.activeElement, closeSidebarBtn, "the repeated Tab goes to the first control instead of past the end guard");
+        assert.equal(prevented, 1, "the browser does not move the focus past the end guard");
+    } finally {
+        restoreDom();
+    }
+});
+
+// 見出しの行の余白を押すと、どの要素にもフォーカスがなくなり、ブラウザは押した行から Shift+Tab の移り先を探す。
+// 行は先頭のボタンを中に含むので、サイドバーの中に移り先がなく、Chromium と WebKit はフォーカスをページの外へ出していた。
+test("sidebar: Shift+Tab after pressing blank space before the first control wraps as it does on the first control", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const tab = (shiftKey: boolean) => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            shiftKey,
+            preventDefault() {
+                prevented += 1;
+            }
+        });
+        // ブラウザと同じく、押した要素へのフォーカスでも、余白を押して外れたときでも、知らせを出す。
+        const press = (target: Element, focusTarget: HTMLElement | null) => {
+            invokeListener(ui.el.sidebar, "mousedown", { target });
+            if (focusTarget) {
+                focusTarget.focus();
+                invokeListener(restoreDom.document, "focusin", { target: focusTarget });
+            } else {
+                (document.activeElement as HTMLElement | null)?.blur();
+            }
+        };
+
+        // 見出しの行の余白を押してから Shift+Tab を押すと、先頭で押したときと同じく、番兵へ移してブラウザに任せる。
+        press(ui.el.sidebarHeader, null);
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Shift+Tab continues from the end guard");
+
+        // 見出しの行の余白を押した後に本文をなぞっても、ブラウザは起点を移さない。なぞったときは pointerdown だけが届き、
+        // mousedown は届かないので、見出しの行を押したときと同じく扱う。
+        press(ui.el.sidebarHeader, null);
+        for (const element of [ui.el.sidebarScrollArea, ui.el.sidebar]) {
+            void getFakeElement(element).dispatchListeners("pointerdown", { target: ui.el.sidebarScrollArea });
+        }
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "a swipe does not replace the pressed element");
+
+        // 先頭の要素より後ろの余白を押したときは、ブラウザが押した位置の前の要素へ移すので、任せる。
+        press(ui.el.sidebarScrollArea, null);
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, null, "focus is left for the browser to move");
+
+        // 押した後に要素へフォーカスが移ったら、ブラウザはそこから探すので、押した位置は使わない。
+        press(ui.el.sidebarHeader, null);
+        ui.el.openBookmarkPanelBtn.focus();
+        invokeListener(restoreDom.document, "focusin", { target: ui.el.openBookmarkPanelBtn });
+        ui.el.openBookmarkPanelBtn.blur();
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, null, "the pressed element is forgotten once an element gets focus");
+
+        // 先頭のボタンを押したのにフォーカスが移らないブラウザ（Safari など）でも、先頭で押したときと同じく扱う。
+        press(closeSidebarBtn, null);
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard);
+
+        // 設定のパネルでは番兵を操作できないので、パネルの見出しの余白を押した後の Shift+Tab は、パネルの最後の要素へ移す。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        press(ui.el.settingsSidebarPanel, null);
+        tab(true);
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
 test("sidebar: native popover opens without fallback overlay and backdrop click closes", () => {
     const restoreDom = installFakeDom();
     try {

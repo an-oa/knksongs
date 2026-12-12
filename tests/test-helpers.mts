@@ -11,7 +11,12 @@ type FakeEvent = {
     isComposing?: boolean;
     /** かな漢字変換の途中のキー操作に付く 229 を渡すために使う。 */
     keyCode?: number;
+    /** 押したキーの位置。Linux 版 WebKit の Shift+Tab のように key が "Unidentified" のときに使う。 */
+    code?: string;
     shiftKey?: boolean;
+    /** Tab のキーで、ブラウザがフォーカスを動かすかが変わる修飾キー。 */
+    ctrlKey?: boolean;
+    altKey?: boolean;
     clientX?: number;
     clientY?: number;
     pointerId?: number;
@@ -117,6 +122,13 @@ class FakeEventTarget {
 
 // 必要な DOM 操作だけを持つモック。HTMLElement としての完全な実装ではない。
 class FakeElement extends FakeEventTarget {
+    // DOM の Node と同じ、compareDocumentPosition が返す値。installFakeDom は、この class を Node としても置く。
+    static readonly DOCUMENT_POSITION_DISCONNECTED = 1;
+    static readonly DOCUMENT_POSITION_PRECEDING = 2;
+    static readonly DOCUMENT_POSITION_FOLLOWING = 4;
+    static readonly DOCUMENT_POSITION_CONTAINS = 8;
+    static readonly DOCUMENT_POSITION_CONTAINED_BY = 16;
+
     tagName: string;
     dataset: Record<string, string | undefined> = {};
     children: FakeElement[] = [];
@@ -323,6 +335,32 @@ class FakeElement extends FakeEventTarget {
             if (child.contains(node)) return true;
         }
         return false;
+    }
+
+    /**
+     * DOM と同じく、指定された要素が、自身から見て文書のどこにあるかを返す。
+     * 祖先と子孫の関係と、文書の順の前後だけを扱い、別の木にある要素は DISCONNECTED とする。
+     * @param other 位置を比べる要素
+     * @returns FakeElement.DOCUMENT_POSITION_* を組み合わせた値
+     */
+    compareDocumentPosition(other: FakeElement): number {
+        if (other === this) return 0;
+        if (this.contains(other)) return FakeElement.DOCUMENT_POSITION_CONTAINED_BY | FakeElement.DOCUMENT_POSITION_FOLLOWING;
+        if (other.contains(this)) return FakeElement.DOCUMENT_POSITION_CONTAINS | FakeElement.DOCUMENT_POSITION_PRECEDING;
+        const pathFromRoot = (node: FakeElement) => {
+            const path: FakeElement[] = [];
+            for (let current: FakeElement | null = node; current; current = current.parentElement) path.unshift(current);
+            return path;
+        };
+        const own = pathFromRoot(this);
+        const others = pathFromRoot(other);
+        if (own[0] !== others[0]) return FakeElement.DOCUMENT_POSITION_DISCONNECTED;
+        let depth = 0;
+        while (own[depth] === others[depth]) depth += 1;
+        const siblings = own[depth - 1].children;
+        return siblings.indexOf(others[depth]) > siblings.indexOf(own[depth])
+            ? FakeElement.DOCUMENT_POSITION_FOLLOWING
+            : FakeElement.DOCUMENT_POSITION_PRECEDING;
     }
 
     /** クラス名が一致する自身または祖先を返す。 */
@@ -594,6 +632,7 @@ export function installFakeDom() {
         window: globalThis.window,
         Element: globalThis.Element,
         HTMLElement: globalThis.HTMLElement,
+        Node: globalThis.Node,
         navigator: globalThis.navigator,
         location: globalThis.location,
         CSS: globalThis.CSS,
@@ -671,6 +710,7 @@ export function installFakeDom() {
     setGlobalValue("window", window);
     setGlobalValue("Element", FakeElement);
     setGlobalValue("HTMLElement", FakeElement);
+    setGlobalValue("Node", FakeElement);
     setGlobalValue("navigator", { maxTouchPoints: 0 });
     setGlobalValue("location", { origin: "https://example.test" });
     setGlobalValue("CSS", { supports: () => false });
@@ -689,6 +729,7 @@ export function installFakeDom() {
         setGlobalValue("window", previous.window);
         setGlobalValue("Element", previous.Element);
         setGlobalValue("HTMLElement", previous.HTMLElement);
+        setGlobalValue("Node", previous.Node);
         setGlobalValue("navigator", previous.navigator);
         setGlobalValue("location", previous.location);
         setGlobalValue("CSS", previous.CSS);

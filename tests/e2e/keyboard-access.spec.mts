@@ -14,7 +14,8 @@ import {
     openSettingsPanel,
     openSidebar,
     pressTabUntilFocused,
-    waitForInitialLoad
+    waitForInitialLoad,
+    waitForSidebarToSettle
 } from "./support/ui-helpers.mts";
 
 test.beforeEach(async ({ page }) => {
@@ -136,17 +137,6 @@ async function expectKeyScrolls(page: Page, box: Locator, control: Locator, key 
     await expect.poll(() => box.evaluate((element) => element.scrollTop), { message: `${key} scrolls the box` })
         .toBeGreaterThan(0);
     await expect(control).toBeFocused();
-}
-
-/**
- * サイドバーが開き終わるまで待つ。開く途中は画面の外から動いてくるので、測った位置がずれ、ポインタが画面の外を指す。
- * @param page 操作するページ
- */
-async function waitForSidebarToSettle(page: Page) {
-    await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) => {
-        const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
-        return animation.playState === "running" && target instanceof Element && Boolean(target.closest("#sidebar"));
-    }).length), { message: "the sidebar finishes opening" }).toBe(0);
 }
 
 /**

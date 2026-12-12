@@ -1,4 +1,5 @@
 import { isImeComposingKeyEvent } from "../../lib/ime-key-event.mjs";
+import { isTabKeyEvent } from "../../lib/tab-key-event.mjs";
 import { createSidebarPopoverController } from "./popover.mjs";
 import { createSidebarSubpanelController, SIDEBAR_PART_LEAVING_CLASS } from "./subpanel.mjs";
 import type { AppUiState } from "../../state.types.mjs";
@@ -44,6 +45,9 @@ export function createSidebarController(input: SidebarControllerInput) {
     let lastFocusedElement: HTMLElement | null = null;
     // 先頭での Shift+Tab のために、末尾の番兵へフォーカスを移している間だけ true にする。その間は、番兵から先頭へ戻さない。
     let isFocusingGuardBeforeShiftTab = false;
+    // サイドバーの中で最後に押した要素。余白を押すと、どの要素にもフォーカスがなくなり、ブラウザは次の Tab の移り先を
+    // 押した要素から探す。要素にフォーカスが移ったら、ブラウザはそこから探すので、null に戻す。
+    let pressedElementBeforeFocus: Element | null = null;
 
     /**
      * 表示設定パネルを開く。
@@ -155,11 +159,28 @@ export function createSidebarController(input: SidebarControllerInput) {
         ui.el.sidebarFocusGuard?.addEventListener("focus", () => {
             if (!isFocusingGuardBeforeShiftTab) focusSidebarFirst();
         });
+        // 先頭での Shift+Tab のために番兵へ移しても、そのキーでブラウザがフォーカスを動かさないと、見えない番兵に残る。
+        // Alt や Super を押しながらの Tab は、ブラウザや OS によって、動かすものと動かさないものがある。
+        // 番兵にほかの経路で着いたときは、上で先頭へ戻すので、Tab のキーを離したときに番兵に残っていれば、先頭へ戻す。
+        document.addEventListener("keyup", (event) => {
+            if ((event.code === "Tab" || event.key === "Tab") && document.activeElement === ui.el.sidebarFocusGuard) {
+                focusSidebarFirst();
+            }
+        });
         // スクロールする箱には、Firefox で Tab が止まらないよう tabindex="-1" を付けている。付けたままだと、余白を押したときに
         // 箱がフォーカスを取り、ブラウザによっては次の Tab が、押した位置の近くではなく箱の先頭の項目へ進む。押したときは外して、
         // ブラウザに押した位置から進ませる。次に Tab を押したとき、ブラウザが移り先を決める前に付け直す。
         const scrollBoxes = Array.from(sidebar.querySelectorAll<HTMLElement>(".sidebar-scroll-area, .sidebar-subpanel-body"));
         scrollBoxes.forEach((box) => box.addEventListener("pointerdown", () => box.removeAttribute("tabindex")));
+        // 見出しの行の余白を押した後の Shift+Tab を、先頭で押したときと同じく末尾へ回すために、押した要素を覚える（trapSidebarFocus）。
+        // ブラウザが移り先を探す起点を移すのは mousedown を扱うときなので、pointerdown ではなく mousedown で覚える。
+        // タッチでは、タップと決まったときに mousedown が届く。なぞってスクロールしたときは届かず、ブラウザも起点を移さない。
+        sidebar.addEventListener("mousedown", (event) => {
+            pressedElementBeforeFocus = event.target instanceof Element ? event.target : null;
+        });
+        document.addEventListener("focusin", () => {
+            pressedElementBeforeFocus = null;
+        });
         overlay.addEventListener("click", closeSidebarMenu);
         sidebar.addEventListener("click", (event) => {
             if (event.target === sidebar) closeSidebarMenu();
@@ -213,7 +234,7 @@ export function createSidebarController(input: SidebarControllerInput) {
                 }
                 closeSidebarMenu();
             }
-            if (event.key === "Tab") {
+            if (isTabKeyEvent(event)) {
                 // パネルから戻った直後、外すのを待っているパネルは、ブラウザの Tab の順にはまだ残っている。
                 // 戻る操作と間を空けずに Tab が届くと、ブラウザがそこへフォーカスを移し、パネルを外したときに、フォーカスが body へ落ちた。
                 // ブラウザがフォーカスを移す前に、待っている部分を外しておく（docs/DESIGN.md のサイドバーの節）。
@@ -310,6 +331,8 @@ export function createSidebarController(input: SidebarControllerInput) {
      * 開いているサイドバー内で Tab フォーカスを循環させる。
      * 最後の要素をブラウザが Tab で飛ばすときは、ここでは折り返せない。そのときは、末尾の番兵に着いたところで先頭へ戻す。
      * 先頭での Shift+Tab は、末尾の番兵へフォーカスを移してから、ブラウザに後ろ向きへ進ませる。
+     * 先頭の要素より前の余白を押した後の Shift+Tab も、先頭で押したときと同じく扱う。
+     * 番兵にフォーカスが残っている間の Tab は、先頭へ回す。
      * @param event キー入力
      * @param sidebar サイドバーの要素
      */
@@ -319,7 +342,7 @@ export function createSidebarController(input: SidebarControllerInput) {
         if (focusable.length === 0) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
+        if (event.shiftKey && (document.activeElement === first || isPressedBeforeFirst(first, sidebar))) {
             // キー入力は取り消さずに、ブラウザに番兵から後ろ向きへ進ませる。どの要素を飛ばすかはブラウザが決めるので、
             // リンクを Tab で飛ばす設定では、最後のリンクではなく、その手前の「設定」へ移る。
             if (focusGuardBeforeShiftTab()) return;
@@ -327,10 +350,31 @@ export function createSidebarController(input: SidebarControllerInput) {
             last.focus();
             return;
         }
-        if (!event.shiftKey && document.activeElement === last) {
+        // 番兵に残ったまま Tab を押し続け、修飾キーを先に離すと、繰り返しの Tab が Shift なしで届く。
+        // ブラウザに任せると番兵から先へ進み、ページの外へ出るので、最後の要素と同じく先頭へ回す。
+        const active = document.activeElement;
+        if (!event.shiftKey && (active === last || active === ui.el.sidebarFocusGuard)) {
             event.preventDefault();
             first.focus();
         }
+    }
+
+    /**
+     * フォーカスのない間に、先頭の要素より前を押したかを返す。そのときブラウザは、Shift+Tab の移り先を押した要素から後ろ向きに探す。
+     * 見出しの行の余白を押すと、押した行は先頭のボタンを中に含むので、後ろ向きに探してもサイドバーの中に移り先がない。
+     * 背面は操作できないので、Chromium と WebKit は、フォーカスをページの外へ出す。
+     * @param first サイドバーで操作できる先頭の要素
+     * @param sidebar サイドバーの要素
+     * @returns 押した要素が、先頭の要素より前にあるか、先頭の要素を含むか、先頭の要素の中にあれば true
+     */
+    function isPressedBeforeFirst(first: HTMLElement, sidebar: HTMLElement): boolean {
+        const pressed = pressedElementBeforeFocus;
+        // 要素にフォーカスがあれば、ブラウザはそこから探す。
+        const active = document.activeElement;
+        if (active && active !== document.body) return false;
+        if (!pressed || !pressed.isConnected || !sidebar.contains(pressed)) return false;
+        if (first.contains(pressed)) return true;
+        return (pressed.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     }
 
     /**
