@@ -797,7 +797,10 @@ IndexedDB保存：
     - Ctrl を押しながらの Tab は、ブラウザのタブの切り替えなどに使い、Chromium・Firefox・WebKit のどれも、
       ページの中のフォーカスを動かさないので、Tab として扱わない。この WebKit は Ctrl+Shift+Tab も同じ形で届けるので、
       扱うと、先頭の要素から見えない番兵へ移したまま止まる
-    - Alt（Mac の Option）を押しながらの Tab は、Safari などで、リンクも含めてフォーカスを動かす操作なので、Tab として扱う
+    - Alt（Mac の Option）を押しながらの Tab は、Safari などで、リンクも含めてフォーカスを動かす操作なので、Tab として扱う。
+      Linux の Chromium は Alt でも Super でも、Firefox は Alt では、Tab でフォーカスを動かさない。
+      このキーがページまで届くデスクトップでは、最後の要素でのこの Tab で先頭へ回り、
+      ▼ のメニューは閉じて、フォーカスが body へ落ちる。届くデスクトップは限られるので、今は扱わない
   - 途中の要素での Tab は、ブラウザに任せる。キー入力の後にフォーカスを動かすブラウザもあるので、
     キー入力の時点でフォーカスが動いたかどうかを判定しない
 - `aria-label` / `aria-modal` / `aria-hidden`
