@@ -3,7 +3,7 @@ import { test } from "./support/input-event-log.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { routeSongsJsonFixture } from "./support/songs-network.mts";
 import { createScrollableResultSongs } from "./support/song-fixtures.mts";
-import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, listSidebarTabStops, openBookmarkPanel, openSidebar, openSettingsPanel, pressTabRecordingFocus, waitForInitialLoad } from "./support/ui-helpers.mts";
+import { clickSidebarBackdrop, expectSidebarPopoverClosed, expectSidebarPopoverOpen, getControlLabel, listSidebarTabStops, openBookmarkPanel, openSidebar, openSettingsPanel, pressTabRecordingFocus, waitForInitialLoad, waitForSidebarToSettle } from "./support/ui-helpers.mts";
 
 /**
  * 日付の絞り込みを検証するため、2024/02/10・03/05・03/20 の 3 曲を用意する。
@@ -213,6 +213,43 @@ test("sidebar Tab navigation stays in the active panel after switching panels", 
         await expect(page.locator(first)).toBeFocused();
         if (opener) {
             await page.locator(first).click();
+            await expect(page.locator(opener)).toBeFocused();
+        }
+    }
+});
+
+// 見出しの行の余白を押すと、どの要素にもフォーカスがなくなり、ブラウザは押した行から Shift+Tab の移り先を探す。
+// 行は先頭のボタンを中に含むので、後ろ向きに探してもサイドバーの中に移り先がなく、Chromium と WebKit はフォーカスを
+// ページの外へ出していた。先頭で Shift+Tab を押したときと同じく、最後の要素へ移す (ui/sidebar/ui)。
+test("Shift+Tab after a click on blank space in a title row goes to the last control", async ({ page }) => {
+    await openSidebar(page);
+    await waitForSidebarToSettle(page);
+    const titleRows = [
+        { opener: null, between: ["#sidebar-title", "#close-sidebar"] },
+        { opener: "#open-settings-panel", between: ["#close-settings-panel", "#close-settings-sidebar"] },
+        { opener: "#open-bookmark-panel", between: ["#close-bookmark-panel", "#close-bookmark-sidebar"] }
+    ];
+    for (const { opener, between } of titleRows) {
+        if (opener) {
+            await page.locator(opener).click();
+            // 背面の絞り込みの部分が外れてから、パネルの見出しの行を押す。
+            await expect(page.locator(".sidebar-scroll-area")).toHaveCount(0);
+        }
+        const stops = await listSidebarTabStops(page, { skipLinks: false });
+        const [left, right] = await Promise.all(between.map((selector) => page.locator(selector).boundingBox()));
+        if (!left || !right) throw new Error(`${between.join(" and ")} have no box`);
+        expect(right.x - (left.x + left.width), "there is blank space between the two").toBeGreaterThan(8);
+
+        await page.mouse.click((left.x + left.width + right.x) / 2, right.y + right.height / 2);
+        expect(await page.evaluate(() => document.activeElement === document.body), "the click leaves no element focused").toBe(true);
+        await page.keyboard.press("Shift+Tab");
+
+        await expect(page.locator(stops[stops.length - 1])).toBeFocused();
+        expect(await page.evaluate(() => document.hasFocus()), "focus stays in the page").toBe(true);
+        await page.keyboard.press("Tab");
+        await expect(page.locator(stops[0])).toBeFocused();
+        if (opener) {
+            await page.locator(stops[0]).click();
             await expect(page.locator(opener)).toBeFocused();
         }
     }

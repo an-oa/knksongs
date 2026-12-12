@@ -110,6 +110,17 @@ export async function expectSidebarPopoverOpen(page: Page) {
 }
 
 /**
+ * サイドバーが開き終わるまで待つ。開く途中は画面の外から動いてくるので、測った位置がずれ、ポインタが画面の外を指す。
+ * @param page 操作するページ
+ */
+export async function waitForSidebarToSettle(page: Page) {
+    await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) => {
+        const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+        return animation.playState === "running" && target instanceof Element && Boolean(target.closest("#sidebar"));
+    }).length), { message: "the sidebar finishes opening" }).toBe(0);
+}
+
+/**
  * サイドバー popover が閉じ、背面の inert が解除されていることを確認する。
  */
 export async function expectSidebarPopoverClosed(page: Page) {
