@@ -30,6 +30,7 @@ function createSidebarUiState() {
     // index.html と同じく、絞り込みの末尾に、Tab で着いたことを知るための番兵を置く。
     const sidebarFocusGuard = document.createElement("span");
     sidebarFocusGuard.setAttribute("tabindex", "0");
+    sidebarFocusGuard.setAttribute("aria-hidden", "true");
     // index.html と同じく、設定とブックマークのパネルの先頭と末尾にも番兵を置く。
     const createPanelGuards = () => {
         const [start, end] = (["start", "end"] as const).map((kind) => {
@@ -759,6 +760,126 @@ test("sidebar: Tab is left to the browser except at the ends, which go through t
         browserMovesFocusTo(settingsPanelGuards.end);
         assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn, "the panel's end guard wraps to its first element");
     } finally {
+        restoreDom();
+    }
+});
+
+// サイドバーの末尾の番兵も、中身のない要素なので、読み上げソフトに渡す情報から外す。外さないと、矢印キーで読み進めた読み上げソフトが
+// 番兵へフォーカスを移し、先頭へ飛ぶ（Linux の Orca で確認）。ただし、フォーカスがある間だけは外さない。フォーカスのある要素に
+// aria-hidden があると、Chromium はその要素の aria-hidden を、付け直してもページを開いている間ずっと無視する。
+// 番兵にフォーカスが残るのは、ブラウザが動かさない修飾キー付きの Shift+Tab を先頭で押し、Tab のキーを離すまでの間。
+// フォーカスが通り過ぎるだけのとき（Tab で着いてすぐ先頭へ移すとき、先頭での Shift+Tab でブラウザが番兵から進めたとき）は外さない。
+// 残るときは次の描画の始めに外し、番兵から離れたときは、移り先へのフォーカスの知らせを先に届けるため、描画を 2 回待ってから付け直す。
+test("sidebar: the end guard is hidden from assistive technology except while it has focus", async () => {
+    const html = (await readFile(new URL("../public/index.html", import.meta.url), "utf8")).replace(/<!--[\s\S]*?-->/g, "");
+    const tag = html.match(/<span\b[^>]*\sid="sidebar-focus-guard"[^>]*>/)?.[0] ?? "";
+    assert.match(tag, /\stabindex="0"/);
+    assert.match(tag, /\saria-hidden="true"/, "the guard is hidden from assistive technology");
+
+    const restoreDom = installFakeDom();
+    const frames = installFakeAnimationFrames();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        /** 描画を 1 回進める。予約がなければ何もしない。 */
+        const advanceFrame = () => {
+            if (frames.pendingCount > 0) frames.advanceFrame();
+        };
+        /** 描画を 2 回進める。 */
+        const advanceTwoFrames = () => {
+            advanceFrame();
+            advanceFrame();
+        };
+        // ブラウザと同じく、番兵へフォーカスを移したら focus を、番兵から移したら blur を、その場で知らせる。
+        const focusGuardWithoutEvent = sidebarFocusGuard.focus.bind(sidebarFocusGuard);
+        sidebarFocusGuard.focus = () => {
+            focusGuardWithoutEvent();
+            invokeListener(sidebarFocusGuard, "focus", {});
+        };
+        const focusCloseWithoutEvent = closeSidebarBtn.focus.bind(closeSidebarBtn);
+        closeSidebarBtn.focus = () => {
+            const wasOnGuard = document.activeElement === sidebarFocusGuard;
+            focusCloseWithoutEvent();
+            if (wasOnGuard) invokeListener(sidebarFocusGuard, "blur", {});
+        };
+
+        // Tab で番兵に着いたときは、すぐ先頭へ移すので、外さない。
+        sidebarFocusGuard.focus();
+        assert.equal(document.activeElement, closeSidebarBtn);
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true", "a guard that Tab only passes through is not exposed");
+        advanceTwoFrames();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true");
+
+        // 先頭での Shift+Tab では、番兵へ移してブラウザに任せる。ブラウザが番兵から後ろへ進めたときは、外さない。
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", code: "Tab", shiftKey: true, preventDefault() {} });
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        ui.el.openSettingsPanelBtn.focus();
+        invokeListener(sidebarFocusGuard, "blur", {});
+        for (let frame = 0; frame < 3; frame++) {
+            assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true", `a guard that Shift+Tab only passes through is not exposed (frame ${frame})`);
+            advanceFrame();
+        }
+        invokeListener(restoreDom.document, "keyup", { key: "Tab", code: "Tab", shiftKey: true });
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn);
+        closeSidebarBtn.focus();
+
+        // ブラウザが動かさない修飾キー付きの Shift+Tab では、Tab のキーを離すまで番兵に残る。
+        // 次の描画の始めに、まだ番兵にフォーカスがあれば外す。フォーカスのある番兵に aria-hidden が付いたまま描画させない。
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", code: "Tab", shiftKey: true, altKey: true, preventDefault() {} });
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true", "the guard is not exposed before the browser has had the chance to move on");
+        advanceFrame();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), null, "a guard that keeps focus is exposed at the next frame");
+        // 離れたときは、移り先へのフォーカスの知らせを先に届けるため、離れた直後や描画を 1 回待っただけでは付けない。
+        invokeListener(restoreDom.document, "keyup", { key: "Tab", code: "Tab", shiftKey: true, altKey: true });
+        assert.equal(document.activeElement, closeSidebarBtn);
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), null, "the guard is not hidden in the same task focus leaves it");
+        advanceFrame();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), null, "the guard is not hidden after one frame");
+        advanceFrame();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true", "the guard is hidden again two frames after focus leaves it");
+
+        // 待つ間に番兵へ戻ったときは、合わせるときのフォーカスで決めるので、フォーカスのある番兵には付けない。
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", code: "Tab", shiftKey: true, altKey: true, preventDefault() {} });
+        advanceFrame();
+        invokeListener(restoreDom.document, "keyup", { key: "Tab", code: "Tab", shiftKey: true, altKey: true });
+        assert.equal(document.activeElement, closeSidebarBtn);
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", code: "Tab", shiftKey: true, altKey: true, preventDefault() {} });
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        advanceTwoFrames();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), null, "a guard that got focus back while waiting is not hidden");
+        invokeListener(restoreDom.document, "keyup", { key: "Tab", code: "Tab", shiftKey: true, altKey: true });
+        advanceTwoFrames();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true");
+
+        // 番兵に残っている間に別のウィンドウやアドレスバーへ移ると、blur は届くが、番兵はフォーカスのある要素のまま残る。
+        // このときは付けない。ウィンドウへ戻ると番兵に focus が届き、先頭へ移してから付け直す。
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", code: "Tab", shiftKey: true, altKey: true, preventDefault() {} });
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        invokeListener(sidebarFocusGuard, "blur", {});
+        advanceTwoFrames();
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), null, "a guard that keeps focus while the window is inactive is not hidden");
+        invokeListener(restoreDom.window, "focus", {});
+        invokeListener(sidebarFocusGuard, "focus", {});
+        assert.equal(document.activeElement, closeSidebarBtn);
+        advanceTwoFrames();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true", "the guard is hidden again after the window gets focus back");
+
+        // Firefox の F6 でアドレスバーからページへ戻ると、フォーカスは番兵を通らずにページ全体へ戻り、番兵には何も届かない。
+        // ウィンドウにフォーカスが戻ったときに合わせる。
+        invokeListener(restoreDom.document, "keydown", { key: "Tab", code: "Tab", shiftKey: true, altKey: true, preventDefault() {} });
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        invokeListener(sidebarFocusGuard, "blur", {});
+        advanceTwoFrames();
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), null);
+        restoreDom.document.activeElement = restoreDom.document.documentElement;
+        invokeListener(restoreDom.window, "focus", {});
+        assert.equal(sidebarFocusGuard.getAttribute("aria-hidden"), "true", "the guard is hidden again when focus comes back to the page without it");
+    } finally {
+        frames.cleanup();
         restoreDom();
     }
 });

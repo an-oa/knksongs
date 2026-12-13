@@ -1,7 +1,7 @@
 import { isImeComposingKeyEvent } from "../../lib/ime-key-event.mjs";
 import { isTabKeyEvent } from "../../lib/tab-key-event.mjs";
 import { createSidebarPopoverController } from "./popover.mjs";
-import { createSidebarSubpanelController, SIDEBAR_PART_LEAVING_CLASS } from "./subpanel.mjs";
+import { afterNextFrame, createSidebarSubpanelController, SIDEBAR_PART_LEAVING_CLASS } from "./subpanel.mjs";
 import type { AppUiState } from "../../state.types.mjs";
 
 type SidebarBookmarkUiController = {
@@ -156,9 +156,38 @@ export function createSidebarController(input: SidebarControllerInput) {
         // リンクを Tab で飛ばす設定のブラウザ (Firefox の accessibility.tabfocus など) では、最後の要素での折り返しを通らない。
         // 番兵は tabindex を付けた要素なので、この設定でも Tab で止まる。ブラウザが実際にフォーカスを動かした後に働くので、
         // キー入力とフォーカスの移動の順序には左右されない。先頭での Shift+Tab のために移したときは、戻さない。
-        ui.el.sidebarFocusGuard?.addEventListener("focus", () => {
-            if (!isFocusingGuardBeforeShiftTab) focusSidebarFirst();
+        // 番兵は中身のない要素なので、読み上げソフトに渡す情報から aria-hidden で外す（index.html）。ただし、フォーカスがある間だけは外さない。
+        // 下の Tab のキーを離すまで番兵に残る場合に、フォーカスのある要素に aria-hidden があると、Chromium はその要素の aria-hidden を、
+        // 付け直してもページを開いている間ずっと無視する。すると、矢印キーで読み進めた読み上げソフトが番兵へフォーカスを移し、先頭へ飛ぶ。
+        const sidebarFocusGuard = ui.el.sidebarFocusGuard;
+        /**
+         * 番兵の aria-hidden を、いま番兵にフォーカスがあるかに合わせる。
+         * 番兵に残っている間に別のウィンドウやアドレスバーへ移ると、blur は届くが、番兵はフォーカスのある要素のまま残る。
+         * そこから Firefox の F6 などでページへ戻ると、番兵を通らずに戻るので、番兵には何も届かない。
+         * そのため、番兵の focus と blur に加えて、ウィンドウにフォーカスが戻ったときにも合わせる。
+         */
+        function syncSidebarFocusGuardHidden(): void {
+            if (!sidebarFocusGuard) return;
+            if (document.activeElement === sidebarFocusGuard) sidebarFocusGuard.removeAttribute("aria-hidden");
+            else sidebarFocusGuard.setAttribute("aria-hidden", "true");
+        }
+        // 番兵が読み上げソフトに渡るのは、フォーカスが番兵に残るときだけにする。Tab で着いたときは、すぐ先頭へ移すので外さない。
+        // 先頭での Shift+Tab では、ブラウザはたいてい番兵から後ろへ進めるので、次の描画の始めに、まだ番兵にフォーカスがあるときだけ外す。
+        // 通り過ぎるときにも外すと、離れてから付け直すまでの間、番兵が読み上げソフトに渡り、その間の ↓ で、
+        // Linux の Orca（46.1）が消えかけの番兵へ読み進めることがあった（理由は docs/DESIGN.md のサイドバーの節）。
+        // 描画を 2 回待ってから外すと、フォーカスのある番兵に aria-hidden が付いたまま描画され、Chromium は無視するようになった。
+        sidebarFocusGuard?.addEventListener("focus", () => {
+            if (isFocusingGuardBeforeShiftTab) requestAnimationFrame(syncSidebarFocusGuardHidden);
+            else focusSidebarFirst();
         });
+        // 番兵から離れたときは、パネルとの行き来で離れる側の部分を外すのと同じく、描画を 2 回待ってから合わせる。
+        // Firefox で Alt+Shift+Tab を押して番兵に残った後、Alt だけを離し、Shift+Tab の自動の繰り返しで問い合わせのリンクへ移ったとき、
+        // すぐに付けると、Linux の Orca（46.1）はリンクの名前を読まなかった（理由は docs/DESIGN.md のサイドバーの節）。
+        // 合わせるときのフォーカスで決めるので、待つ間に番兵へ戻っても、フォーカスのある番兵には付けない。
+        sidebarFocusGuard?.addEventListener("blur", () => {
+            afterNextFrame(syncSidebarFocusGuardHidden);
+        });
+        window.addEventListener("focus", syncSidebarFocusGuardHidden);
         // 設定とブックマークのパネルでは、先頭と末尾に番兵を置き、ブラウザが Tab や Shift+Tab で番兵へフォーカスを移したときに、
         // パネルの反対の端へ回す。ブラウザが動かさないキー（Linux の Chromium での Alt+Shift+Tab など）では何も起きないので、
         // 見出しの行の余白を押した後も、フォーカスのない状態のまま残る。パネルにはリンクがないので、端の要素はページから決められる。

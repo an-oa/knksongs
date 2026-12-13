@@ -4,7 +4,7 @@
  * パネルの表示、背面を操作できなくすること、閉じたときのフォーカスの戻し先を受け持つ。
  * 閉じているパネルと、パネルを開いている間の背面の絞り込みの部分は、DOM から外しておく（理由は detachElement）。
  * 行き来では、移り先を離れる側の部分の直後に入れて、先にフォーカスを移し、離れる側の部分は描画を 2 回待ってから外す
- * （理由は docs/DESIGN.md のサイドバーの節）。
+ * （理由は docs/DESIGN.md のサイドバーの節）。描画を 2 回待つ予約は、絞り込みの末尾の番兵でも使う。
  * パネルの中身の描画と、外している要素への言語の文言の書き込みは、それぞれの呼び出し元と bootstrap が受け持つ。
  */
 
@@ -99,11 +99,12 @@ function reattachElement(element: Element, after?: Element | null): () => void {
 
 /**
  * 次の描画が終わった後に関数を呼ぶよう予約する。描画を 2 回待ち、2 回目の描画の始めに呼ぶ。
- * フォーカスの移動と、離れる側の部分を外すのを、別の描画に分けて読み上げソフトへ届けるために使う。
+ * フォーカスの移動と、離れる側の要素を読み上げソフトに渡す情報から外すのを、別の描画に分けて届けるために使う。
+ * パネルとの行き来に加えて、絞り込みの末尾の番兵から離れたときにも使う（ui.mts）。
  * @param callback 呼ぶ関数
  * @returns 予約を取り消す関数
  */
-function afterNextFrame(callback: () => void): () => void {
+export function afterNextFrame(callback: () => void): () => void {
     let frame = 0;
     const firstFrame = requestAnimationFrame(() => {
         frame = requestAnimationFrame(callback);
