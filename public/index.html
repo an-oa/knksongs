@@ -212,8 +212,10 @@
       </div>
       <!-- Tab でサイドバーの末尾に着いたことを知るための、大きさのない要素。ここにフォーカスが来たら先頭へ戻す。
            リンクを Tab で飛ばす設定のブラウザでも、tabindex を付けた要素には止まるので、上のリンクを飛ばしたときもここに着く。
-           先頭で Shift+Tab を押したときは、ここへフォーカスを移してから、ブラウザに後ろ向きへ進ませる。 -->
-      <span id="sidebar-focus-guard" class="sidebar-focus-guard" tabindex="0"></span>
+           先頭で Shift+Tab を押したときは、ここへフォーカスを移してから、ブラウザに後ろ向きへ進ませる。
+           中身のない要素なので、読み上げソフトに渡す情報からは外す。外さないと、矢印キーで読み進めた読み上げソフトが
+           ここへフォーカスを移し、先頭へ飛ぶ（Linux の Orca で確認）。フォーカスがある間だけは外さない（app/ui/sidebar/ui.mts）。 -->
+      <span id="sidebar-focus-guard" class="sidebar-focus-guard" tabindex="0" aria-hidden="true"></span>
     </div>
 
     <div id="settings-sidebar-panel" class="sidebar-subpanel" aria-hidden="true" hidden>
