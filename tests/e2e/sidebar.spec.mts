@@ -221,6 +221,7 @@ test("sidebar Tab navigation stays in the active panel after switching panels", 
 // 見出しの行の余白を押すと、どの要素にもフォーカスがなくなり、ブラウザは押した行から Shift+Tab の移り先を探す。
 // 行は先頭のボタンを中に含むので、後ろ向きに探してもサイドバーの中に移り先がなく、Chromium と WebKit はフォーカスを
 // ページの外へ出していた。先頭で Shift+Tab を押したときと同じく、最後の要素へ移す (ui/sidebar/ui)。
+// 設定などのパネルでは、ブラウザが見出しの行の前にある先頭の番兵へ移し、番兵が最後の要素へ移す。
 test("Shift+Tab after a click on blank space in a title row goes to the last control", async ({ page }) => {
     await openSidebar(page);
     await waitForSidebarToSettle(page);

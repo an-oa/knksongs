@@ -159,6 +159,18 @@ export function createSidebarController(input: SidebarControllerInput) {
         ui.el.sidebarFocusGuard?.addEventListener("focus", () => {
             if (!isFocusingGuardBeforeShiftTab) focusSidebarFirst();
         });
+        // 設定とブックマークのパネルでは、先頭と末尾に番兵を置き、ブラウザが Tab や Shift+Tab で番兵へフォーカスを移したときに、
+        // パネルの反対の端へ回す。ブラウザが動かさないキー（Linux の Chromium での Alt+Shift+Tab など）では何も起きないので、
+        // 見出しの行の余白を押した後も、フォーカスのない状態のまま残る。パネルにはリンクがないので、端の要素はページから決められる。
+        for (const panel of [ui.el.settingsSidebarPanel, ui.el.bookmarkSidebarPanel]) {
+            panel?.querySelectorAll<HTMLElement>("[data-focus-guard]").forEach((guard) => {
+                guard.addEventListener("focus", () => {
+                    const focusable = getFocusableInSidebar(panel);
+                    const target = guard.getAttribute("data-focus-guard") === "start" ? focusable.at(-1) : focusable[0];
+                    target?.focus();
+                });
+            });
+        }
         // 先頭での Shift+Tab のために番兵へ移しても、そのキーでブラウザがフォーカスを動かさないと、見えない番兵に残る。
         // Alt や Super を押しながらの Tab は、ブラウザや OS によって、動かすものと動かさないものがある。
         // 番兵にほかの経路で着いたときは、上で先頭へ戻すので、Tab のキーを離したときに番兵に残っていれば、先頭へ戻す。
@@ -279,8 +291,10 @@ export function createSidebarController(input: SidebarControllerInput) {
             '[tabindex]:not([tabindex="-1"])'
         ].join(","));
         return Array.from(focusable).filter((element): element is HTMLElement => {
-            // 末尾の番兵は、Tab で着いたことを知るためと、Shift+Tab を始めるための要素なので、折り返し先にしない。
+            // 番兵は、Tab で着いたことを知るためと、Shift+Tab を始めるための要素なので、折り返し先にしない。
+            // サイドバーの末尾の番兵と、パネルの先頭と末尾の番兵（data-focus-guard）がある。
             if (!(element instanceof HTMLElement) || element === ui.el.sidebarFocusGuard) return false;
+            if (element.hasAttribute("data-focus-guard")) return false;
             return isOperable(element);
         });
     }
@@ -329,6 +343,7 @@ export function createSidebarController(input: SidebarControllerInput) {
 
     /**
      * 開いているサイドバー内で Tab フォーカスを循環させる。
+     * 設定などのパネルを開いている間は、パネルの番兵で折り返すので、ここでは扱わない。
      * 最後の要素をブラウザが Tab で飛ばすときは、ここでは折り返せない。そのときは、末尾の番兵に着いたところで先頭へ戻す。
      * 先頭での Shift+Tab は、末尾の番兵へフォーカスを移してから、ブラウザに後ろ向きへ進ませる。
      * 先頭の要素より前の余白を押した後の Shift+Tab も、先頭で押したときと同じく扱う。
@@ -338,6 +353,9 @@ export function createSidebarController(input: SidebarControllerInput) {
      */
     function trapSidebarFocus(event: KeyboardEvent, sidebar: HTMLElement | null): void {
         if (!sidebar || !sidebar.classList.contains("active")) return;
+        // パネルを開いている間は、パネルの番兵で折り返すので、キー入力はブラウザに任せる。キー入力の時点で折り返すと、
+        // ブラウザが動かさないキーでも、パネルの端の要素（ダークモードの切り替えなど）へ移してしまう。
+        if ([ui.el.settingsSidebarPanel, ui.el.bookmarkSidebarPanel].some((panel) => panel && isOperable(panel))) return;
         const focusable = getFocusableInSidebar(sidebar);
         if (focusable.length === 0) return;
         const first = focusable[0];
@@ -380,7 +398,7 @@ export function createSidebarController(input: SidebarControllerInput) {
     /**
      * 先頭での Shift+Tab を、末尾の番兵から始めるために、番兵へフォーカスを移す。
      * 番兵に着いたときに先頭へ戻す処理は、ここでは働かせない。
-     * 設定などのパネルを開いている間は、番兵を操作できないので移さない。
+     * 番兵がないなどで移せないときは、呼び出し元がキー入力の時点で最後の要素へ移す。
      * @returns 番兵へフォーカスを移せたら true
      */
     function focusGuardBeforeShiftTab(): boolean {
