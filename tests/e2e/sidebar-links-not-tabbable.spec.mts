@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 import { test } from "./support/input-event-log.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
-import { listSidebarTabStops, openSidebar, pressTabRecordingFocus, waitForInitialLoad } from "./support/ui-helpers.mts";
+import { listSidebarTabStops, openSidebar, pressTabRecordingFocus, waitForInitialLoad, waitForSidebarToSettle } from "./support/ui-helpers.mts";
 
 // リンクを Tab で飛ばし、テキスト欄とフォームの部品だけに止まる設定の Firefox。
 // ブラウザの起動時の設定なので、ファイル全体に指定する。ほかのブラウザでは使わない。
@@ -53,6 +53,22 @@ test("Shift+Tab from the first control goes to the settings row, so Enter opens 
     await page.keyboard.press("Enter");
     await expect(page.locator("#settings-sidebar-panel")).toBeVisible();
     expect(page.context().pages(), "no tab is opened for the contact form").toHaveLength(1);
+});
+
+// 見出しの行の余白を押した後の Shift+Tab も、先頭で押したときと同じく、末尾の番兵からブラウザに進ませる。
+// リンクを飛ばす設定では、飛ばされる問い合わせのリンクではなく、「設定」の行へ移る (ui/sidebar/ui)。
+test("Shift+Tab after a click on blank space in the title row goes to the settings row", async ({ page }) => {
+    await openSidebar(page);
+    await waitForSidebarToSettle(page);
+    const title = await page.locator("#sidebar-title").boundingBox();
+    const close = await page.locator("#close-sidebar").boundingBox();
+    if (!title || !close) throw new Error("the title row has no box");
+
+    await page.mouse.click((title.x + title.width + close.x) / 2, close.y + close.height / 2);
+    expect(await page.evaluate(() => document.activeElement === document.body), "the click leaves no element focused").toBe(true);
+    await page.keyboard.press("Shift+Tab");
+
+    await expect(page.locator("#open-settings-panel")).toBeFocused();
 });
 
 test.describe("short phone screen", () => {

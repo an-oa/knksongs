@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createSidebarController } from "../app/ui/sidebar/ui.mts";
 import { getFakeElement, installFakeAnimationFrames, installFakeDom, invokeListener } from "./test-helpers.mts";
 
@@ -29,6 +30,19 @@ function createSidebarUiState() {
     // index.html と同じく、絞り込みの末尾に、Tab で着いたことを知るための番兵を置く。
     const sidebarFocusGuard = document.createElement("span");
     sidebarFocusGuard.setAttribute("tabindex", "0");
+    // index.html と同じく、設定とブックマークのパネルの先頭と末尾にも番兵を置く。
+    const createPanelGuards = () => {
+        const [start, end] = (["start", "end"] as const).map((kind) => {
+            const guard = document.createElement("span");
+            guard.setAttribute("data-focus-guard", kind);
+            guard.setAttribute("tabindex", "0");
+            guard.setAttribute("aria-hidden", "true");
+            return guard;
+        });
+        return { start, end };
+    };
+    const settingsPanelGuards = createPanelGuards();
+    const bookmarkPanelGuards = createPanelGuards();
 
     openSidebarBtn.setAttribute("id", "open-sidebar");
     closeSidebarBtn.setAttribute("id", "close-sidebar");
@@ -39,8 +53,8 @@ function createSidebarUiState() {
 
     sidebarHeader.append(closeSidebarBtn);
     sidebarScrollArea.append(openBookmarkPanelBtn, openSettingsPanelBtn, sidebarFocusGuard);
-    settingsSidebarPanel.append(closeSettingsPanelBtn, closeSettingsSidebarBtn);
-    bookmarkSidebarPanel.append(closeBookmarkPanelBtn, closeBookmarkSidebarBtn);
+    settingsSidebarPanel.append(settingsPanelGuards.start, closeSettingsPanelBtn, closeSettingsSidebarBtn, settingsPanelGuards.end);
+    bookmarkSidebarPanel.append(bookmarkPanelGuards.start, closeBookmarkPanelBtn, closeBookmarkSidebarBtn, bookmarkPanelGuards.end);
     sidebar.append(sidebarHeader, sidebarScrollArea, settingsSidebarPanel, bookmarkSidebarPanel);
     document.body.append(mainContent, sidebar, openSidebarBtn, overlay);
 
@@ -72,9 +86,17 @@ function createSidebarUiState() {
         openSidebarBtn,
         closeSidebarBtn,
         sidebarFocusGuard,
+        settingsPanelGuards,
+        bookmarkPanelGuards,
         overlay,
         mainContent
     };
+}
+
+/** ブラウザが Tab や Shift+Tab で番兵へフォーカスを移したときと同じく、フォーカスを移して focus を知らせる。 */
+function browserMovesFocusTo(guard: HTMLElement): void {
+    guard.focus();
+    invokeListener(guard, "focus", {});
 }
 
 type BookmarkUiMockOverrides = Partial<Parameters<typeof createSidebarController>[0]["bookmarkUiController"]>;
@@ -352,7 +374,7 @@ test("sidebar: Tab wraps within the part moved to while the part being left wait
     const restoreDom = installFakeDom();
     const frames = installFakeAnimationFrames();
     try {
-        const { ui, openSidebarBtn, closeSidebarBtn } = createSidebarUiState();
+        const { ui, openSidebarBtn, closeSidebarBtn, settingsPanelGuards } = createSidebarUiState();
         const controller = createSidebarController({ ui, ...createSidebarDependencies() });
         controller.setupUIHandlers();
         invokeListener(openSidebarBtn, "click", {});
@@ -365,26 +387,29 @@ test("sidebar: Tab wraps within the part moved to while the part being left wait
             }
         });
 
-        // パネルを開いた直後は、絞り込みの部分がまだページにある。先頭の戻るボタンで Shift+Tab を押すと、パネルの最後の要素へ移す。
+        // パネルを開いた直後は、絞り込みの部分がまだページにある。先頭の戻るボタンで Shift+Tab を押すと、ブラウザが移す前に
+        // 絞り込みの部分を外し、移り先はブラウザに任せる。ブラウザがパネルの先頭の番兵へ移したら、パネルの最後の要素へ回す。
         invokeListener(ui.el.openSettingsPanelBtn, "click", {});
         assert.equal(ui.el.sidebarScrollArea.isConnected, true);
         assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
         tab(true);
-        assert.equal(prevented, 1);
-        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn, "the filters waiting to be taken out are skipped");
-        tab(false);
-        assert.equal(prevented, 2);
-        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
-        // Tab を押した時点で、待っていた絞り込みの部分は外している。
+        assert.equal(prevented, 0);
         assert.equal(frames.pendingCount, 0);
+        assert.equal(ui.el.sidebarScrollArea.isConnected, false, "the filters waiting to be taken out are removed before the browser moves");
         assert.equal(ui.el.sidebarScrollArea.classList.contains("sidebar-part-leaving"), false);
+        browserMovesFocusTo(settingsPanelGuards.start);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn);
+        tab(false);
+        assert.equal(prevented, 0);
+        browserMovesFocusTo(settingsPanelGuards.end);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
 
         // パネルから戻った直後は、パネルがまだページにある。絞り込みの最後の要素で Tab を押すと、先頭へ戻す。
         invokeListener(ui.el.closeSettingsPanelBtn, "click", {});
         assert.equal(ui.el.settingsSidebarPanel.isConnected, true);
         ui.el.openSettingsPanelBtn.focus();
         tab(false);
-        assert.equal(prevented, 3);
+        assert.equal(prevented, 1);
         assert.equal(document.activeElement, closeSidebarBtn, "the panel waiting to be taken out is skipped");
     } finally {
         frames.cleanup();
@@ -676,7 +701,7 @@ test("sidebar: open button aria-expanded follows sidebar open state", () => {
 test("sidebar: Tab is left to the browser except at the ends, which go through the end guard", async () => {
     const restoreDom = installFakeDom();
     try {
-        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard, settingsPanelGuards } = createSidebarUiState();
         const controller = createSidebarController({ ui, ...createSidebarDependencies() });
         controller.setupUIHandlers();
         invokeListener(openSidebarBtn, "click", {});
@@ -719,14 +744,260 @@ test("sidebar: Tab is left to the browser except at the ends, which go through t
         assert.equal(prevented, 1);
         assert.equal(document.activeElement, closeSidebarBtn, "the element before the end guard is the last one");
 
-        // 設定のパネルを開いている間は、番兵を操作できない。先頭で Shift+Tab を押すと、パネルの最後の要素へ移す。
+        // 設定のパネルを開いている間は、両端でもキー入力の時点では動かさず、ブラウザに任せる。
+        // ブラウザがパネルの先頭や末尾の番兵へ移したら、パネルの反対の端へ回す。番兵は端の要素として扱わない。
         invokeListener(ui.el.openSettingsPanelBtn, "click", {});
         assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
         tab(true);
-        assert.equal(prevented, 2);
-        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn, "the end guard is not used behind a panel");
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn, "Shift+Tab on the panel's first element is left to the browser");
+        browserMovesFocusTo(settingsPanelGuards.start);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn, "the panel's start guard wraps to its last element");
+        tab(false);
+        assert.equal(prevented, 1);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn, "Tab on the panel's last element is left to the browser");
+        browserMovesFocusTo(settingsPanelGuards.end);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn, "the panel's end guard wraps to its first element");
     } finally {
         restoreDom();
+    }
+});
+
+// Playwright 同梱の Linux 版 WebKit は、OS から押した Shift+Tab の key を "Unidentified" にして届け、code は "Tab" にする。
+// key だけで判定していたときは、先頭で押してもサイドバーの中を回らず、フォーカスがページの外へ出ていた。
+test("sidebar: Shift+Tab whose key is Unidentified, as Linux WebKit sends it, is handled as Shift+Tab", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const keydown = (event: {
+            key: string;
+            code: string;
+            keyCode: number;
+            shiftKey: boolean;
+            isComposing?: boolean;
+            ctrlKey?: boolean;
+            altKey?: boolean;
+        }) =>
+            invokeListener(restoreDom.document, "keydown", {
+                ...event,
+                preventDefault() {
+                    prevented += 1;
+                }
+            });
+        const unidentifiedShiftTab = () => keydown({ key: "Unidentified", code: "Tab", keyCode: 9, shiftKey: true });
+
+        // Ctrl+Shift+Tab も key が "Unidentified" で届くが、ブラウザはページの中のフォーカスを動かさないので、こちらも動かさない。
+        assert.equal(document.activeElement, closeSidebarBtn);
+        keydown({ key: "Unidentified", code: "Tab", keyCode: 9, shiftKey: true, ctrlKey: true });
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, closeSidebarBtn, "Ctrl+Shift+Tab is left to the browser");
+
+        // Safari などで、Option を押しながらの Shift+Tab はフォーカスを動かす操作なので、先頭で押すと番兵へ移す。
+        keydown({ key: "Tab", code: "Tab", keyCode: 9, shiftKey: true, altKey: true });
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Option+Shift+Tab continues from the end guard");
+
+        // 先頭で押すと、key が "Tab" のときと同じく、番兵へ移してブラウザに任せる。押した箱から外した tabindex も付け直す。
+        closeSidebarBtn.focus();
+        ui.el.sidebarScrollArea.tabIndex = 0;
+        unidentifiedShiftTab();
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Shift+Tab continues from the end guard");
+        assert.equal(ui.el.sidebarScrollArea.tabIndex, -1, "the scroll box is taken out of the Tab order again");
+
+        // かな漢字変換の途中の Tab は、変換の側で扱う操作なので、最後の要素で押しても先頭へ戻さない。
+        ui.el.openSettingsPanelBtn.focus();
+        keydown({ key: "Tab", code: "Tab", keyCode: 229, shiftKey: false, isComposing: true });
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "a Tab during a conversion is left to the conversion");
+
+        // 設定のパネルの先頭で押すと、key が "Tab" のときと同じく、ブラウザに任せる（パネルの番兵で折り返す）。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        unidentifiedShiftTab();
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
+// Alt や Super を押しながらの Shift+Tab は、ブラウザや OS によって、フォーカスを動かさないことがある。
+// 先頭から番兵へ移した後にブラウザが動かさないと、見えない番兵に残り、次の Tab でページの外へ出ていた。
+test("sidebar: focus left on the end guard by a Shift+Tab the browser does not move goes back to the first control on keyup", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        const keydown = () => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            code: "Tab",
+            shiftKey: true,
+            altKey: true,
+            preventDefault() {}
+        });
+        const keyup = () => invokeListener(restoreDom.document, "keyup", { key: "Tab", code: "Tab", shiftKey: true, altKey: true });
+
+        // 先頭で押すと番兵へ移す。ブラウザが動かさないまま Tab を離したら、先頭へ戻す。
+        assert.equal(document.activeElement, closeSidebarBtn);
+        keydown();
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        keyup();
+        assert.equal(document.activeElement, closeSidebarBtn, "the focus left on the end guard goes back to the first control");
+
+        // ブラウザが番兵から後ろ向きに動かしたときは、離しても動かさない。
+        keydown();
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        ui.el.openSettingsPanelBtn.focus();
+        keyup();
+        assert.equal(document.activeElement, ui.el.openSettingsPanelBtn, "the focus the browser moved is kept");
+
+        // 見出しの行の余白を押した後も、同じく先頭へ戻す。
+        invokeListener(ui.el.sidebar, "mousedown", { target: ui.el.sidebarHeader });
+        ui.el.openSettingsPanelBtn.blur();
+        keydown();
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        keyup();
+        assert.equal(document.activeElement, closeSidebarBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
+// Tab を押し続けたまま修飾キーを先に離すと、Tab を離す前に、繰り返しの Tab が Shift なしで届く。
+test("sidebar: a repeated Tab without Shift while focus is still on the end guard goes to the first control", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const keydown = (modifiers: { shiftKey: boolean; altKey: boolean }) => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            code: "Tab",
+            ...modifiers,
+            preventDefault() {
+                prevented += 1;
+            }
+        });
+
+        assert.equal(document.activeElement, closeSidebarBtn);
+        keydown({ shiftKey: true, altKey: true });
+        assert.equal(document.activeElement, sidebarFocusGuard);
+        assert.equal(prevented, 0);
+        keydown({ shiftKey: false, altKey: false });
+        assert.equal(document.activeElement, closeSidebarBtn, "the repeated Tab goes to the first control instead of past the end guard");
+        assert.equal(prevented, 1, "the browser does not move the focus past the end guard");
+    } finally {
+        restoreDom();
+    }
+});
+
+// 見出しの行の余白を押すと、どの要素にもフォーカスがなくなり、ブラウザは押した行から Shift+Tab の移り先を探す。
+// 行は先頭のボタンを中に含むので、サイドバーの中に移り先がなく、Chromium と WebKit はフォーカスをページの外へ出していた。
+test("sidebar: Shift+Tab after pressing blank space before the first control wraps as it does on the first control", () => {
+    const restoreDom = installFakeDom();
+    try {
+        const { ui, openSidebarBtn, closeSidebarBtn, sidebarFocusGuard, settingsPanelGuards } = createSidebarUiState();
+        const controller = createSidebarController({ ui, ...createSidebarDependencies() });
+        controller.setupUIHandlers();
+        invokeListener(openSidebarBtn, "click", {});
+        let prevented = 0;
+        const tab = (shiftKey: boolean) => invokeListener(restoreDom.document, "keydown", {
+            key: "Tab",
+            shiftKey,
+            preventDefault() {
+                prevented += 1;
+            }
+        });
+        // ブラウザと同じく、押した要素へのフォーカスでも、余白を押して外れたときでも、知らせを出す。
+        const press = (target: Element, focusTarget: HTMLElement | null) => {
+            invokeListener(ui.el.sidebar, "mousedown", { target });
+            if (focusTarget) {
+                focusTarget.focus();
+                invokeListener(restoreDom.document, "focusin", { target: focusTarget });
+            } else {
+                (document.activeElement as HTMLElement | null)?.blur();
+            }
+        };
+
+        // 見出しの行の余白を押してから Shift+Tab を押すと、先頭で押したときと同じく、番兵へ移してブラウザに任せる。
+        press(ui.el.sidebarHeader, null);
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "Shift+Tab continues from the end guard");
+
+        // 見出しの行の余白を押した後に本文をなぞっても、ブラウザは起点を移さない。なぞったときは pointerdown だけが届き、
+        // mousedown は届かないので、見出しの行を押したときと同じく扱う。
+        press(ui.el.sidebarHeader, null);
+        for (const element of [ui.el.sidebarScrollArea, ui.el.sidebar]) {
+            void getFakeElement(element).dispatchListeners("pointerdown", { target: ui.el.sidebarScrollArea });
+        }
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard, "a swipe does not replace the pressed element");
+
+        // 先頭の要素より後ろの余白を押したときは、ブラウザが押した位置の前の要素へ移すので、任せる。
+        press(ui.el.sidebarScrollArea, null);
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, null, "focus is left for the browser to move");
+
+        // 押した後に要素へフォーカスが移ったら、ブラウザはそこから探すので、押した位置は使わない。
+        press(ui.el.sidebarHeader, null);
+        ui.el.openBookmarkPanelBtn.focus();
+        invokeListener(restoreDom.document, "focusin", { target: ui.el.openBookmarkPanelBtn });
+        ui.el.openBookmarkPanelBtn.blur();
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, null, "the pressed element is forgotten once an element gets focus");
+
+        // 先頭のボタンを押したのにフォーカスが移らないブラウザ（Safari など）でも、先頭で押したときと同じく扱う。
+        press(closeSidebarBtn, null);
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, sidebarFocusGuard);
+
+        // 設定のパネルの見出しの余白を押した後の Shift+Tab は、ブラウザに任せる。ブラウザが動かさないキー（Linux の Chromium での
+        // Alt+Shift+Tab など）では、フォーカスのないまま残る。ブラウザが見出しの前の番兵へ移したら、パネルの最後の要素へ回す。
+        invokeListener(ui.el.openSettingsPanelBtn, "click", {});
+        assert.equal(document.activeElement, ui.el.closeSettingsPanelBtn);
+        press(ui.el.settingsSidebarPanel, null);
+        tab(true);
+        assert.equal(prevented, 0);
+        assert.equal(document.activeElement, null, "a Shift+Tab the browser does not move leaves focus where it was");
+        browserMovesFocusTo(settingsPanelGuards.start);
+        assert.equal(document.activeElement, ui.el.closeSettingsSidebarBtn);
+    } finally {
+        restoreDom();
+    }
+});
+
+// パネルの番兵は、中身のない要素なので、読み上げソフトに渡す情報から外す。外さないと、矢印キーで読み進めた読み上げソフトが
+// 番兵へフォーカスを移し、パネルの反対の端へ飛ぶ（Linux の Orca で確認）。偽の DOM では確かめられないので、index.html を読む。
+test("sidebar: each panel starts and ends with a focus guard hidden from assistive technology", async () => {
+    const html = (await readFile(new URL("../public/index.html", import.meta.url), "utf8")).replace(/<!--[\s\S]*?-->/g, "");
+    const settingsStart = html.indexOf('<div id="settings-sidebar-panel"');
+    const bookmarkStart = html.indexOf('<div id="bookmark-sidebar-panel"');
+    const bookmarkEnd = html.indexOf('<div class="main-content">');
+    assert.ok(settingsStart >= 0 && settingsStart < bookmarkStart && bookmarkStart < bookmarkEnd);
+    for (const panel of [html.slice(settingsStart, bookmarkStart), html.slice(bookmarkStart, bookmarkEnd)]) {
+        const guards = [...panel.matchAll(/<span\b[^>]*\sdata-focus-guard="([a-z]+)"[^>]*>/g)];
+        assert.deepEqual(guards.map(([, kind]) => kind), ["start", "end"]);
+        for (const [tag] of guards) {
+            assert.match(tag, /\stabindex="0"/);
+            assert.match(tag, /\saria-hidden="true"/, "the guard is hidden from assistive technology");
+        }
+        // 先頭の番兵は見出しの行の前に、末尾の番兵は本文の後に置く。
+        assert.ok(guards[0].index < panel.indexOf("sidebar-subpanel-header"));
+        assert.ok(guards[1].index > panel.indexOf("sidebar-subpanel-body"));
     }
 });
 

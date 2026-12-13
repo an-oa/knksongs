@@ -35,14 +35,14 @@ export async function openSidebar(page: Page) {
 
 /**
  * 開いたサイドバーで Tab が止まるはずの要素を、文書の順に id で返す。
- * 末尾の番兵は、着いたらすぐ先頭へ戻すので含めない。
+ * 番兵（サイドバーの末尾と、設定などのパネルの先頭と末尾）は、着いたらすぐ端の要素へ移すので含めない。
  * @param options.skipLinks リンクを Tab で飛ばす設定のブラウザで確かめるときは true
  */
 export async function listSidebarTabStops(page: Page, options: { skipLinks: boolean }) {
     return page.locator("#sidebar").evaluate((sidebar, skipLinks) => {
         const candidates = sidebar.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]");
         return Array.from(candidates).filter((element) => {
-            if (element.id === "sidebar-focus-guard" || element.tabIndex < 0) return false;
+            if (element.classList.contains("sidebar-focus-guard") || element.tabIndex < 0) return false;
             if (skipLinks && element instanceof HTMLAnchorElement) return false;
             if (element.matches(":disabled") || element.closest("[inert], [hidden]")) return false;
             return element.checkVisibility({ visibilityProperty: true });
@@ -107,6 +107,17 @@ export async function expectSidebarPopoverOpen(page: Page) {
     await expect
         .poll(() => sidebar.evaluate((element) => element.matches(":popover-open")))
         .toBe(true);
+}
+
+/**
+ * サイドバーが開き終わるまで待つ。開く途中は画面の外から動いてくるので、測った位置がずれ、ポインタが画面の外を指す。
+ * @param page 操作するページ
+ */
+export async function waitForSidebarToSettle(page: Page) {
+    await expect.poll(() => page.evaluate(() => document.getAnimations().filter((animation) => {
+        const target = animation.effect instanceof KeyframeEffect ? animation.effect.target : null;
+        return animation.playState === "running" && target instanceof Element && Boolean(target.closest("#sidebar"));
+    }).length), { message: "the sidebar finishes opening" }).toBe(0);
 }
 
 /**

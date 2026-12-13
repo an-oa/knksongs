@@ -217,6 +217,10 @@
     </div>
 
     <div id="settings-sidebar-panel" class="sidebar-subpanel" aria-hidden="true" hidden>
+      <!-- パネルの先頭と末尾の番兵。ブラウザが Tab や Shift+Tab でここへフォーカスを移したら、パネルの反対の端へ回す。
+           中身のない要素なので、読み上げソフトに渡す情報からは外す。外さないと、矢印キーで読み進めた読み上げソフトが
+           ここへフォーカスを移し、パネルの反対の端へ飛ぶ（Linux の Orca で確認）。 -->
+      <span class="sidebar-focus-guard" data-focus-guard="start" tabindex="0" aria-hidden="true"></span>
       <div class="sidebar-subpanel-header">
         <button id="close-settings-panel" class="sidebar-subpanel-back" type="button" aria-label="設定を閉じて、絞り込み・設定に戻る" data-i18n-aria-label="settingsBackLabel" data-i18n="settingsBack">← 設定</button>
         <button id="close-settings-sidebar" class="close-btn" aria-label="閉じる" data-i18n-aria-label="close">&times;</button>
@@ -313,9 +317,14 @@
           </div>
         </section>
       </div>
+      <span class="sidebar-focus-guard" data-focus-guard="end" tabindex="0" aria-hidden="true"></span>
     </div>
 
     <div id="bookmark-sidebar-panel" class="sidebar-subpanel" aria-hidden="true" hidden>
+      <!-- パネルの先頭と末尾の番兵。ブラウザが Tab や Shift+Tab でここへフォーカスを移したら、パネルの反対の端へ回す。
+           中身のない要素なので、読み上げソフトに渡す情報からは外す。外さないと、矢印キーで読み進めた読み上げソフトが
+           ここへフォーカスを移し、パネルの反対の端へ飛ぶ（Linux の Orca で確認）。 -->
+      <span class="sidebar-focus-guard" data-focus-guard="start" tabindex="0" aria-hidden="true"></span>
       <div class="sidebar-subpanel-header">
         <button id="close-bookmark-panel" class="sidebar-subpanel-back" type="button" aria-label="ブックマークを閉じて、絞り込み・設定に戻る" data-i18n-aria-label="bookmarksBackLabel" data-i18n="bookmarksBack">← ブックマーク</button>
         <button id="close-bookmark-sidebar" class="close-btn" aria-label="閉じる" data-i18n-aria-label="close">&times;</button>
@@ -335,6 +344,7 @@
         </div>
         <div id="bookmark-list" class="bookmark-list"></div>
       </div>
+      <span class="sidebar-focus-guard" data-focus-guard="end" tabindex="0" aria-hidden="true"></span>
     </div>
     </div>
   </div>

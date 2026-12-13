@@ -1,3 +1,4 @@
+import { isTabKeyEvent } from "../../lib/tab-key-event.mjs";
 import type { SiteLanguage } from "../../lib/site-language.mjs";
 import type { LocalizedText } from "./text.mjs";
 
@@ -372,7 +373,7 @@ export function createBookmarkTransferDialogController() {
      * @param event メニューで受け取ったキー入力
      */
     function handleMenuKeydown(event: KeyboardEvent): void {
-        if (event.key === "Tab") {
+        if (isTabKeyEvent(event)) {
             closeMenu();
             return;
         }
