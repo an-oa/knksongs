@@ -60,7 +60,7 @@ jobs:
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
           cache: npm
 
       - run: npm ci
@@ -147,7 +147,7 @@ jobs:
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
 
       - name: Verify deployed commit
         env:
@@ -190,7 +190,7 @@ jobs:
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 24.22.1
+          node-version: 24.24.0
 
       - name: Update deployment failure issue
         env:

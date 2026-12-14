@@ -19,7 +19,7 @@
 
 ## 環境準備
 
-- Node.js は CI と同じ 24.22.1 を使用してください。
+- Node.js は CI と同じ 24.24.0 を使用してください。
 - 初回または `node_modules` がない環境では、検証コマンドの前に `npm install` を実行してください。
   - `npm run lint` は devDependencies の ESLint を使う前提です。`node_modules` がないと、
     環境側の古い ESLint が実行されることがあります。
@@ -27,10 +27,15 @@
   - `npx playwright install chromium webkit firefox`
   - Linux では、WebKit と Firefox が使うライブラリを `sudo npx playwright install-deps webkit firefox` で入れること
   - `python3` が PATH 上で利用できること
-- Playwright は 1.63.0 に固定しています。
+- Playwright は 1.66.0 に固定しています。
+  - 版が変わると同梱のブラウザも変わり、E2E の結果が変わることがあります。
+    例えば 1.64 に同梱の WebKit は、`<select>` があるだけで CSP（`style-src-attr`）の違反を記録し、
+    CSP の E2E が WebKit で落ちました（1.66 では記録しません）。
+    上げるときは、3 ブラウザの E2E の結果を、テストごとに変更前と比べてください。
   - 1.60.0 より前は、Node 24.16 でブラウザのインストールが展開の途中で止まります。
-  - 1.64 に同梱の WebKit は、`<select>` があるだけで CSP（`style-src-attr`）の違反を記録し、
-    CSP の E2E が WebKit で落ちます。1.64 以降へ上げるときは、この対応も行ってください。
+  - 版を上げたら、`npx playwright install chromium webkit firefox` でブラウザを入れ直してください。
+    このとき、どの作業コピーからも参照されなくなった古い版のブラウザは削除されます。
+    古い版のブランチで E2E を回すときは、そのブランチで同じコマンドを実行し直してください。
 
 ## ローカルで動かす
 
