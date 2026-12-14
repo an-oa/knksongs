@@ -338,8 +338,8 @@ test.describe("short phone screen", () => {
         const contactLink = page.locator("#sidebar").getByRole("link", { name: "お問い合わせフォーム", exact: true });
         const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
         // 開く途中のサイドバーは右へずれていて、リンクが表示領域の外にあると誤って判定しかねない。
-        // 右上の閉じるボタン全体が見えるまで待ち、滑り込み終えてから位置を確かめる。
-        await expect(page.locator("#close-sidebar")).toBeInViewport({ ratio: 1 });
+        // 閉じるボタン全体が見えても動き終えたとは限らないので、滑り込み終えるまで待ってから位置を確かめる。
+        await waitForSidebarToSettle(page);
         const settingsBottom = await page.locator("#open-settings-panel").evaluate((element) => element.getBoundingClientRect().bottom);
         const linkTop = await contactLink.evaluate((element) => element.getBoundingClientRect().top);
         expect(linkTop, "the contact link is below the settings row").toBeGreaterThanOrEqual(settingsBottom);
@@ -362,7 +362,10 @@ test.describe("short phone screen", () => {
 
     test("the filters keep their scroll position after a panel is opened over them and closed", async ({ page }) => {
         await openSidebar(page);
-        await expect(page.locator("#close-sidebar")).toBeInViewport({ ratio: 1 });
+        // 閉じるボタン全体が見えても、サイドバーが動き終えたとは限らない。動いている間に押して、Playwright が
+        // 「設定」の行の位置が定まらないと判断すると、押し直す。2 回目にはその行を表示領域の下端に合わせてスクロールするので、
+        // 絞り込みの位置が先頭へ戻る。開き終わるまで待つ。
+        await waitForSidebarToSettle(page);
         const scrollArea = page.locator("#sidebar .sidebar-scroll-area");
         const openSettings = page.locator("#open-settings-panel");
         const scrollTop = await scrollArea.evaluate((element) => {
