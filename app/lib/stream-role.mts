@@ -20,6 +20,15 @@ export function hasStreamRole(value: unknown): boolean {
 }
 
 /**
+ * 配信上の立場がホスト枠を表すか判定する。
+ * @param value 配信上の立場
+ * @returns ホスト枠ならtrue
+ */
+export function isHostStreamRole(value: unknown): boolean {
+    return normalizeStreamRole(value) === STREAM_ROLE_HOST;
+}
+
+/**
  * 配信上の立場がゲスト枠を表すか判定する。
  * @param {unknown} value
  * @returns {boolean}

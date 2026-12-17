@@ -1,9 +1,9 @@
 /**
- * 形式が「歌みた」かどうかを判定する。
- * @param {unknown} format
- * @returns {boolean}
+ * 形式が「歌みた」かどうかを判定する。「オリ曲」は含めない。
+ * @param format 曲の形式
+ * @returns 「歌みた」ならtrue
  */
-function isUtamitaFormat(format: unknown): boolean {
+export function isUtamitaFormat(format: unknown): boolean {
     return format === "歌みた";
 }
 
@@ -33,6 +33,15 @@ export function isUtamitaEquivalentFormat(format: unknown): boolean {
  */
 export function isStreamFormat(format: unknown): boolean {
     return format === "配信";
+}
+
+/**
+ * 形式が「収録」かどうかを判定する。
+ * @param format 曲の形式
+ * @returns 「収録」ならtrue
+ */
+export function isRecordingFormat(format: unknown): boolean {
+    return format === "収録";
 }
 
 /**

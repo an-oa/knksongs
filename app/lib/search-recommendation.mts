@@ -1,9 +1,11 @@
-import { isGuestStreamRole } from "./stream-role.mjs";
+import { hasStreamRole, isHostStreamRole } from "./stream-role.mjs";
 import {
     isOriginalSongFormat,
+    isRecordingFormat,
     isShortFormat,
     isStreamFormat,
-    isUtamitaEquivalentFormat
+    isUtamitaEquivalentFormat,
+    isUtamitaFormat
 } from "./song-format.mjs";
 
 /** 条件未指定時に表示するおすすめ曲のキャッシュ。 */
@@ -26,10 +28,15 @@ type RecommendedCacheSelectionResult = {
 };
 
 type RecommendedSongGroupEntry = {
+    /** 歌った回数として数える行。配信上の立場を問わず含める。 */
     rows: Song[];
+    /** 歌みた・オリ曲の行。配信上の立場を問わず含め、1回でも候補に入れる判定に使う。 */
+    worksRows: Song[];
+    /** おすすめに表示できる歌みた・オリ曲の行。 */
     utamitaRows: Song[];
-    orisongRows: Song[];
+    /** おすすめに表示できる配信の行。 */
     streamRows: Song[];
+    /** おすすめに表示できるショートの行。 */
     shortRows: Song[];
 };
 
@@ -180,13 +187,13 @@ function collectEligibleRecommendedGroups(
 
 /**
  * 同一アーカイブ内の候補を最新行へ集約する。
+ * 歌った回数はその曲への熟練度として扱うため、コラボの行も配信上の立場を問わず残す。
  * @param songs 抽選元の曲配列
  * @returns 同一曲・同一アーカイブ単位に集約した行
  */
 function collapseRecommendedRowsByArchive(songs: Song[]): Song[] {
     const songRowsByArchive = new Map<string, Song>();
     for (const row of songs) {
-        if (isGuestStreamRole(row.streamRole)) continue;
         if (!isRecommendedCountFormat(row.format)) continue;
         const archiveKey = getRecommendedSongArchiveKey(row);
         const existing = songRowsByArchive.get(archiveKey);
@@ -199,6 +206,7 @@ function collapseRecommendedRowsByArchive(songs: Song[]): Song[] {
 
 /**
  * 曲同一性キーで候補をグループ化し形式別に分類する。
+ * 歌った回数にはすべての行を数え、形式別の表示候補にはおすすめに表示できる行だけを入れる。
  * @param rows アーカイブ単位に集約した曲配列
  * @returns 曲同一性キーごとの候補行
  */
@@ -207,12 +215,13 @@ function groupRecommendedRowsBySong(rows: Song[]): Map<string, RecommendedSongGr
     for (const row of rows) {
         const key = getRecommendedSongKey(row);
         if (!groups.has(key)) {
-            groups.set(key, { rows: [], utamitaRows: [], orisongRows: [], streamRows: [], shortRows: [] });
+            groups.set(key, { rows: [], worksRows: [], utamitaRows: [], streamRows: [], shortRows: [] });
         }
         const entry = groups.get(key) as RecommendedSongGroupEntry;
         entry.rows.push(row);
+        if (isUtamitaEquivalentFormat(row.format)) entry.worksRows.push(row);
+        if (!isRecommendedDisplayRow(row)) continue;
         if (isUtamitaEquivalentFormat(row.format)) entry.utamitaRows.push(row);
-        if (isOriginalSongFormat(row.format)) entry.orisongRows.push(row);
         if (isStreamFormat(row.format)) entry.streamRows.push(row);
         if (isShortFormat(row.format)) entry.shortRows.push(row);
     }
@@ -220,8 +229,27 @@ function groupRecommendedRowsBySong(rows: Song[]): Map<string, RecommendedSongGr
 }
 
 /**
+ * おすすめに表示できる行かを判定する。
+ * オリ曲は別格に扱い、配信上の立場を問わず表示する。
+ * 歌みたは立場が空白またはホストの行を、配信・ショートは立場が空白の行を表示し、
+ * コラボの配信は表示しない。収録と切り抜きは表示しない。
+ * @param row 曲行
+ * @returns おすすめに表示できるか
+ */
+function isRecommendedDisplayRow(row: Song): boolean {
+    if (isOriginalSongFormat(row.format)) return true;
+    if (isUtamitaFormat(row.format)) {
+        return !hasStreamRole(row.streamRole) || isHostStreamRole(row.streamRole);
+    }
+    if (isStreamFormat(row.format) || isShortFormat(row.format)) {
+        return !hasStreamRole(row.streamRole);
+    }
+    return false;
+}
+
+/**
  * おすすめ候補グループが抽選対象かどうかを判定する。
- * オリ曲が含まれる曲は1回でも候補に含める。
+ * 歌みた・オリ曲を出すほど熱心な曲として、歌みた・オリ曲が含まれる曲は1回でも候補に含める。
  * @param entry 同一曲の候補行
  * @param minPerformanceCount 通常曲に必要な歌唱回数
  * @returns 新規おすすめへ入場できるか
@@ -231,11 +259,12 @@ function isRecommendedGroupEligible(
     minPerformanceCount: number
 ): boolean {
     if (entry.rows.length >= minPerformanceCount) return true;
-    return entry.orisongRows.length > 0;
+    return entry.worksRows.length > 0;
 }
 
 /**
- * 優先ルールに従ってグループから採用候補行を選ぶ。
+ * 優先ルールに従って、おすすめに表示できる行からグループの採用候補行を選ぶ。
+ * 公開 CSV は配信日の新しい順に並ぶ前提で、日付を比べずに先頭から新しい行として取る。
  * @param entry 同一曲の候補行
  * @param minPerformanceCount 通常曲に必要な歌唱回数
  * @returns 表示候補として優先する行
@@ -333,9 +362,14 @@ function isHigherArchiveOrder(candidate: Song, current: Song): boolean {
 
 /**
  * おすすめ集計対象の形式かどうかを判定する。
+ * 収録は歌った回数にだけ数え、表示する形式の候補には入れない。
+ * 切り抜きは元の配信と同じ歌唱を重ねて数えることになるため含めない。
  * @param format 曲形式
  * @returns おすすめ集計対象か
  */
 function isRecommendedCountFormat(format: unknown): boolean {
-    return isStreamFormat(format) || isUtamitaEquivalentFormat(format) || isShortFormat(format);
+    return isStreamFormat(format) ||
+        isUtamitaEquivalentFormat(format) ||
+        isShortFormat(format) ||
+        isRecordingFormat(format);
 }
