@@ -31,7 +31,7 @@ export type AnimationSnapshot = {
     hasFocus: boolean;
     /**
      * document.timeline の時刻。描画の更新が止まっていると、performanceNow が進んでも変わらない。
-     * Firefox は、動いているアニメーションがないときも、実時間より少ししか進めない。
+     * Firefox では、動いているアニメーションがないと、実時間より少ししか進まないことがある。
      */
     timelineTime: number | string | null;
     performanceNow: number;
@@ -188,23 +188,23 @@ async function readAnimationState(page: Page): Promise<AnimationStateReport> {
 
 /**
  * 調べるための記録を、JSON のファイルとして attachment に残す。
- * 残せなかったときは、テストの結果を変えず、警告を出すだけにする。
+ * 残せなかったときは、例外を投げずに警告を出すだけにする。
  * @param testInfo 記録を残すテストの情報
  * @param name attachment の名前。ファイル名にも使う
  * @param data 残す内容
  */
 export async function attachDiagnosticJson(testInfo: TestInfo, name: string, data: unknown): Promise<void> {
-    const path = testInfo.outputPath(`${name}.json`);
     try {
+        // outputPath はテストの出力先も作るので、作れなかったときも警告にとどめるよう try の中で呼ぶ。
+        const path = testInfo.outputPath(`${name}.json`);
         // trace を展開しなくても読めるよう、ファイルとして残す。
         await writeFile(path, `${JSON.stringify(data, null, 2)}\n`);
         await testInfo.attach(name, { path, contentType: "application/json" });
+        // attach は attachments/ へ写すので、元のファイルは消して、同じ内容を 2 つ残さない。消せなくても、記録は残っている。
+        await rm(path, { force: true }).catch(() => undefined);
     } catch (error) {
         console.warn(`Could not attach ${name}: ${String(error)}`);
-        return;
     }
-    // attach は attachments/ へ写すので、元のファイルは消して、同じ内容を 2 つ残さない。消せなくても、記録は残っている。
-    await rm(path, { force: true }).catch(() => undefined);
 }
 
 /**

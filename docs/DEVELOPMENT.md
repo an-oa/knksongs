@@ -191,17 +191,20 @@ flowchart LR
 - 結果が期待と異なったテストでは、開いている各ページの状態を、attachment の `animation-state-<番号>` に JSON で残します。
   CI の artifact では、各テストの `attachments/animation-state-<番号>-<ハッシュ>.json` です。
   アニメーションの一覧、`:hover` に一致する要素、結果のカードの枠と影を、約 0.5 秒空けて 2 回読み、
-  その間の `requestAnimationFrame` に渡された時刻（`frameTime`）も残します。記録を残せなくても、テストの結果は変えず、警告を出すだけです。
+  その間の `requestAnimationFrame` に渡された時刻（`frameTime`）も残します。
+  記録の保存や添付に失敗しても、記録の処理は警告を出すだけで、テストの結果や元の失敗のエラーを変えません。
+  テストの出力先を作れないときは、Playwright 自身が成果物を保存するときに、別のエラーを報告することがあります。
   次の点に注意して読んでください。
   - 読むのは、Playwright が失敗時のスクリーンショットを撮った後です。撮影中や後片付けの間に遷移が終わることもあるので、
     失敗した時点の状態とは限りません。Console の遷移の行が、失敗の前と後のどちらで出たかも確かめてください。
   - `performanceNow` は進むのに、`timelineTime` も動いているアニメーションの `currentTime` も進まず、`frameTime` が `null` なら、
-    描画の更新が止まっている可能性があります。Firefox は、動いているアニメーションがないと、`timelineTime` を実時間より少ししか進めません。
+    描画の更新が止まっている可能性があります。Firefox では、動いているアニメーションがないと、`timelineTime` が実時間より少ししか進まないことがあります。
     時刻の進みだけでは判断できません。
   - `hovered` は、その時点で `:hover` に一致する要素です。ポインタを捕捉している間に一致する要素は、ブラウザや操作の段階で変わります。
     カードの値は `cards` で確かめてください。
 - `tests/e2e/bookmark-reorder.spec.mts` の、ドラッグ中にどのカードにもホバーの枠が付かないことを確かめるテストは、
-  待つ間に読んだ状態を、失敗したときに attachment の `card-frame-polls` に残します。スクリーンショットを撮る前の記録で、
+  ドラッグ中のカードの枠と影を比べる待ち（`expect.poll`）が失敗したときに、待つ間に読んだ状態を attachment の `card-frame-polls` に残します。
+  テストのほかの箇所で失敗したときは残しません。スクリーンショットを撮る前の記録で、
   `animation-state` の `first` と同じ形の記録を、読んだ順に並べたものです。
 - WebKit では、Playwright の screenshot のたびに CSP の違反（`style-src-elem`）が 1 件記録されます。
   Playwright が撮影時に style を差し込むためです。CSP の違反が 0 件であることを確かめるテストでは、確かめる前に撮影しないでください。
