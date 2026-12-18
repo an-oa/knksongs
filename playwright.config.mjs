@@ -37,7 +37,8 @@ export default defineConfig({
         locale: "ja-JP",
         headless: true,
         // 再試行しない（retries: 0）ので、失敗したテストの trace を 1 回目の実行から残す。
-        // サイドバーを開閉するテストでは、入力イベントの event.target も trace の console に残る（tests/e2e/support/input-event-log.mts）。
+        // tests/e2e/support/input-event-log.mts の test を使うテストでは、入力イベントの event.target なども trace の console に残り、
+        // 結果が期待と異なったときは、アニメーションの状態も attachment に残る。
         trace: "retain-on-failure",
         screenshot: "only-on-failure",
         video: "retain-on-failure"
