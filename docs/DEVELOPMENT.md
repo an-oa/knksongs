@@ -174,7 +174,7 @@ flowchart LR
     これらを前提にするテストは、Firefox では skip します。
 - 失敗したテストの trace を `test-results/` に残します。CI では artifact の `playwright-test-results` に入ります。
   `npx playwright show-trace <trace.zip>` で開きます。
-- サイドバーを開閉するスペックでは、`@playwright/test` の `test` の代わりに `tests/e2e/support/input-event-log.mts` の `test` を使います。
+- サイドバーや結果のカードを操作するスペックでは、`@playwright/test` の `test` の代わりに `tests/e2e/support/input-event-log.mts` の `test` を使います。
   押下・解放・クリックの `event.target` と、サイドバーの開閉の進み具合が、trace の Console に `[input]` で始まる行として残ります。
   成功と報告されたのに反応がない失敗を調べるための記録で、次の点に注意して読んでください。
   - 記録は、イベントが `window` のキャプチャ段階に届いた時点のものです。その要素のハンドラが動いたことは示しません。
@@ -184,6 +184,28 @@ flowchart LR
     開く処理が動いたかは、後に続く行の `active` と、操作後の DOM で確かめます。
   - Playwright の `click()` が確かめるのは、操作の前と、対象のイベントを最初に観測した時点の、座標によるヒットテストです。
     `event.target` とは一致しないことがあり、その後のイベントの行き先は確かめません。イベントを 1 つも観測しなければ、成功とします。
+- `test.use({ logCardTransitions: true })` としたスペックでは、結果のカードの遷移（枠と影）の始まり・終わり・取り消しも、
+  `[input]` の行に、曲のキーと経過時間（秒）を添えて残ります。今は `tests/e2e/bookmark-reorder.spec.mts` で有効にしています。
+  遷移は、ホバーのほか、テーマの切り替えなどでも起きます。同じカードの同じプロパティで、ホバーを付ける遷移と外す遷移が続けて起きるので、
+  曲のキー・プロパティ名・行の順序と時刻を照らし合わせてください。
+- 結果が期待と異なったテストでは、開いている各ページの状態を、attachment の `animation-state-<番号>` に JSON で残します。
+  CI の artifact では、各テストの `attachments/animation-state-<番号>-<ハッシュ>.json` です。
+  アニメーションの一覧、`:hover` に一致する要素、結果のカードの枠と影を、約 0.5 秒空けて 2 回読み、
+  その間の `requestAnimationFrame` に渡された時刻（`frameTime`）も残します。
+  記録の保存や添付に失敗しても、記録の処理は警告を出すだけで、テストの結果や元の失敗のエラーを変えません。
+  テストの出力先を作れないときは、Playwright 自身が成果物を保存するときに、別のエラーを報告することがあります。
+  次の点に注意して読んでください。
+  - 読むのは、Playwright が失敗時のスクリーンショットを撮った後です。撮影中や後片付けの間に遷移が終わることもあるので、
+    失敗した時点の状態とは限りません。Console の遷移の行が、失敗の前と後のどちらで出たかも確かめてください。
+  - `performanceNow` は進むのに、`timelineTime` も動いているアニメーションの `currentTime` も進まず、`frameTime` が `null` なら、
+    描画の更新が止まっている可能性があります。Firefox では、動いているアニメーションがないと、`timelineTime` が実時間より少ししか進まないことがあります。
+    時刻の進みだけでは判断できません。
+  - `hovered` は、その時点で `:hover` に一致する要素です。ポインタを捕捉している間に一致する要素は、ブラウザや操作の段階で変わります。
+    カードの値は `cards` で確かめてください。
+- `tests/e2e/bookmark-reorder.spec.mts` の、ドラッグ中にどのカードにもホバーの枠が付かないことを確かめるテストは、
+  ドラッグ中のカードの枠と影を比べる待ち（`expect.poll`）が失敗したときに、待つ間に読んだ状態を attachment の `card-frame-polls` に残します。
+  テストのほかの箇所で失敗したときは残しません。スクリーンショットを撮る前の記録で、
+  `animation-state` の `first` と同じ形の記録を、読んだ順に並べたものです。
 - WebKit では、Playwright の screenshot のたびに CSP の違反（`style-src-elem`）が 1 件記録されます。
   Playwright が撮影時に style を差し込むためです。CSP の違反が 0 件であることを確かめるテストでは、確かめる前に撮影しないでください。
 
@@ -198,6 +220,7 @@ flowchart LR
 | E2E のキャッシュ操作・観測 | `tests/e2e/support/songs-cache.mts` |
 | E2E の画面操作・曲生成 | `tests/e2e/support/ui-helpers.mts`、`tests/e2e/support/song-fixtures.mts` |
 | E2E の入力イベントの記録 | `tests/e2e/support/input-event-log.mts` |
+| E2E の失敗時のアニメーションの記録 | `tests/e2e/support/animation-state.mts` |
 | ブラウザ内 YouTube モック | `tests/e2e/support/youtube-iframe-api.mts`（API 要求時に esbuild で JS へ変換して配信） |
 
 テスト専用の Window 拡張は `tests/e2e/browser.types.d.ts` に限定しています。

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./support/input-event-log.mts";
+import { attachDiagnosticJson, readAnimationSnapshot, type AnimationSnapshot } from "./support/animation-state.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { routeSongsJsonFixture } from "./support/songs-network.mts";
 import { createScrollableResultSongs } from "./support/song-fixtures.mts";
@@ -18,6 +19,9 @@ const ORIGINAL_TITLES = ["Scroll Song 01", "Scroll Song 02", "Scroll Song 03", "
 const FIRST_TO_THIRD_TITLES = ["Scroll Song 02", "Scroll Song 03", "Scroll Song 01", "Scroll Song 04", "Scroll Song 05", "Scroll Song 06"];
 
 type Point = { x: number; y: number };
+
+// ドラッグ中に移動元のカードの影の値が戻りきらない失敗を調べるため、カードの遷移も trace の console に残す。
+test.use({ logCardTransitions: true });
 
 /**
  * 指定した曲だけを登録したブックマークを保存し、選択して結果一覧へ戻る。
@@ -96,6 +100,27 @@ async function readCardFrames(page: Page) {
         const style = getComputedStyle(card);
         return { outlineColor: style.outlineColor, boxShadow: style.boxShadow };
     }));
+}
+
+/**
+ * どのカードの枠と影も expected と同じになるまで待つ。
+ * CI の Firefox で、ドラッグ中に移動元のカードの影の値が戻りきらず、この待ちが失敗したことがある。
+ * 待つ間に読んだページの状態を覚えておき、失敗したときは、スクリーンショットを撮る前に card-frame-polls として残す。
+ * @param page 操作するページ
+ * @param expected カードごとの、期待する枠と影
+ */
+async function expectCardFramesRecordingPolls(page: Page, expected: Awaited<ReturnType<typeof readCardFrames>>) {
+    const polls: AnimationSnapshot[] = [];
+    try {
+        await expect.poll(async () => {
+            const snapshot = await readAnimationSnapshot(page);
+            polls.push(snapshot);
+            return snapshot.cards.map(({ outlineColor, boxShadow }) => ({ outlineColor, boxShadow }));
+        }).toEqual(expected);
+    } catch (error) {
+        await attachDiagnosticJson(test.info(), "card-frame-polls", polls);
+        throw error;
+    }
 }
 
 /**
@@ -613,7 +638,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         // Playwright の Chromium はドラッグ中もポインタの動きでホバーを付け替え、よけたカードに枠が残っていた（WebKit は付けない）。
         await startHandleDrag(page, cards.nth(0), [(await getCardPoints(cards.nth(2))).center]);
         await expect.poll(() => readCardTitles(page)).toEqual(FIRST_TO_THIRD_TITLES);
-        await expect.poll(() => readCardFrames(page)).toEqual(Array.from({ length: 6 }, () => restingFrame));
+        await expectCardFramesRecordingPolls(page, Array.from({ length: 6 }, () => restingFrame));
         await page.mouse.up();
 
         // 離した後は、また付く。
