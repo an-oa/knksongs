@@ -74,6 +74,76 @@ test("pickRecommendedSongs: adds a song sung once as 歌みた if it has a row t
     assert.deepEqual(archiveIds, ["a1", "c2"]);
 });
 
+test("pickRecommendedSongs: adds a song sung once with harmony outside collabs if it has a row to show", () => {
+    const rows = [
+        makeRow({ archiveId: "a1", title: "群青", artist: "A", format: "配信", isRelay: true, isHarmony: true }),
+        makeRow({ archiveId: "b1", title: "青空", artist: "B", format: "配信", streamRole: "ゲスト", isHarmony: true }),
+        makeRow({ archiveId: "b2", title: "青空", artist: "B", format: "配信" }),
+        makeRow({ archiveId: "c1", title: "夕焼け", artist: "C", format: "配信", streamRole: "ホスト", isHarmony: true }),
+        makeRow({ archiveId: "c2", title: "夕焼け", artist: "C", format: "配信" }),
+        makeRow({ archiveId: "d1", title: "花火", artist: "D", format: "切り抜き", isHarmony: true }),
+        makeRow({ archiveId: "d2", title: "花火", artist: "D", format: "配信" }),
+        makeRow({ archiveId: "e1", title: "星空", artist: "E", format: "収録", isHarmony: true }),
+        makeRow({ archiveId: "e2", title: "星空", artist: "E", format: "配信" }),
+        makeRow({ archiveId: "f1", title: "朝焼け", artist: "F", format: "収録", isHarmony: true }),
+        makeRow({ archiveId: "g1", title: "流星", artist: "G", format: "ショート", isHarmony: true }),
+        makeRow({ archiveId: "h1", title: "月光", artist: "H", format: "配信", streamRole: "ゲスト", isHarmony: true }),
+        makeRow({ archiveId: "h2", title: "月光", artist: "H", format: "配信" }),
+        makeRow({ archiveId: "h3", title: "月光", artist: "H", format: "配信" })
+    ];
+    const originalRandom = Math.random;
+    Math.random = () => 0;
+    try {
+        const picked = pickRecommendedSongs(rows, { count: 10, minPerformanceCount: 3 });
+        const archiveIds = picked.map((row) => row.archiveId).sort();
+
+        assert.deepEqual(archiveIds, ["a1", "e2", "g1", "h2"]);
+    } finally {
+        Math.random = originalRandom;
+    }
+});
+
+test("pickRecommendedSongs: does not prefer harmony rows or ショート rows when it shows a song added by harmony", () => {
+    const rows = [
+        makeRow({ archiveId: "a1", title: "群青", artist: "A", format: "配信" }),
+        makeRow({ archiveId: "a2", title: "群青", artist: "A", format: "配信", isHarmony: true }),
+        makeRow({ archiveId: "b1", title: "青空", artist: "B", format: "ショート", isHarmony: true }),
+        makeRow({ archiveId: "b2", title: "青空", artist: "B", format: "配信" })
+    ];
+    const originalRandom = Math.random;
+    // 先頭の新しい行が選ばれる乱数にして、古いハモリの行やショートの行を選ぶ誤りを見分けられるようにする。
+    Math.random = () => 0;
+    try {
+        const picked = pickRecommendedSongs(rows, { count: 10, minPerformanceCount: 3 });
+        const archiveIds = picked.map((row) => row.archiveId).sort();
+
+        assert.deepEqual(archiveIds, ["a1", "b2"]);
+    } finally {
+        Math.random = originalRandom;
+    }
+});
+
+test("pickRecommendedSongs: counts harmony on a row merged into a later row of the same archive", () => {
+    for (const retakeFirst of [false, true]) {
+        const latestRow = makeRow({ archiveId: "a1", archiveOrder: 2, title: "群青", artist: "A", format: "配信" });
+        const retakenRow = makeRow({
+            archiveId: "a1",
+            archiveOrder: 1,
+            title: "群青",
+            artist: "A",
+            format: "配信",
+            isHarmony: true
+        });
+        const rows = retakeFirst ? [retakenRow, latestRow] : [latestRow, retakenRow];
+
+        const picked = pickRecommendedSongs(rows, { count: 10, minPerformanceCount: 3 });
+
+        assert.equal(picked.length, 1, `retakeFirst=${retakeFirst}`);
+        assert.equal(picked[0], latestRow, `retakeFirst=${retakeFirst}`);
+        assert.equal(picked[0].isHarmony, false, `retakeFirst=${retakeFirst}`);
+    }
+});
+
 test("pickRecommendedSongs: counts 収録 rows but not 切り抜き rows, and shows neither", () => {
     const rows = [
         makeRow({ archiveId: "a1", title: "群青", artist: "A", format: "配信" }),

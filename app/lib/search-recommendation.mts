@@ -30,8 +30,8 @@ type RecommendedCacheSelectionResult = {
 type RecommendedSongGroupEntry = {
     /** 歌った回数として数える行。配信上の立場を問わず含める。 */
     rows: Song[];
-    /** 歌みた・オリ曲の行。配信上の立場を問わず含め、1回でも候補に入れる判定に使う。 */
-    worksRows: Song[];
+    /** 歌みた・オリ曲の行があるか。配信上の立場を問わず見て、1回でも候補に入れる判定に使う。 */
+    hasUtamitaOrOriginal: boolean;
     /** おすすめに表示できる歌みた・オリ曲の行。 */
     utamitaRows: Song[];
     /** おすすめに表示できる配信の行。 */
@@ -160,24 +160,44 @@ function expandRecommendedCache(
  * @returns 新規抽選可能なおすすめグループ
  */
 function buildRecommendedGroups(songs: Song[], minPerformanceCount: number): RecommendedSongGroup[] {
+    const harmonySongKeys = collectRecommendedHarmonySongKeys(songs);
     const dedupedRows = collapseRecommendedRowsByArchive(songs);
     const groups = groupRecommendedRowsBySong(dedupedRows);
-    return collectEligibleRecommendedGroups(groups, minPerformanceCount);
+    return collectEligibleRecommendedGroups(groups, minPerformanceCount, harmonySongKeys);
+}
+
+/**
+ * コラボ以外の歌唱にハモリがある曲の同一性キーを集める。
+ * ハモリの音源を作るほど習熟した曲として、歌った回数によらず候補に入れる判定に使う。
+ * 同一アーカイブの行を集約する前に見て、歌い直し前の行のハモリも拾う。
+ * @param songs 抽選元の曲配列
+ * @returns ハモリのある曲の同一性キー
+ */
+function collectRecommendedHarmonySongKeys(songs: Song[]): Set<string> {
+    const keys = new Set<string>();
+    for (const row of songs) {
+        if (!row.isHarmony || hasStreamRole(row.streamRole)) continue;
+        if (!isRecommendedCountFormat(row.format)) continue;
+        keys.add(getRecommendedSongKey(row));
+    }
+    return keys;
 }
 
 /**
  * 曲グループから、新規おすすめへ入場できるグループだけを抽出する。
  * @param groups 曲同一性キーごとの候補行
  * @param minPerformanceCount 通常曲に必要な歌唱回数
+ * @param harmonySongKeys コラボ以外の歌唱にハモリがある曲の同一性キー
  * @returns 新規抽選可能なおすすめグループ
  */
 function collectEligibleRecommendedGroups(
     groups: Map<string, RecommendedSongGroupEntry>,
-    minPerformanceCount: number
+    minPerformanceCount: number,
+    harmonySongKeys: Set<string>
 ): RecommendedSongGroup[] {
     const result: RecommendedSongGroup[] = [];
-    for (const entry of groups.values()) {
-        if (!isRecommendedGroupEligible(entry, minPerformanceCount)) continue;
+    for (const [key, entry] of groups) {
+        if (!isRecommendedGroupEligible(entry, minPerformanceCount, harmonySongKeys.has(key))) continue;
         const latestRows = pickRecommendedLatestRows(entry, minPerformanceCount);
         if (latestRows.length === 0) continue;
         result.push({ latestRows });
@@ -215,11 +235,11 @@ function groupRecommendedRowsBySong(rows: Song[]): Map<string, RecommendedSongGr
     for (const row of rows) {
         const key = getRecommendedSongKey(row);
         if (!groups.has(key)) {
-            groups.set(key, { rows: [], worksRows: [], utamitaRows: [], streamRows: [], shortRows: [] });
+            groups.set(key, { rows: [], hasUtamitaOrOriginal: false, utamitaRows: [], streamRows: [], shortRows: [] });
         }
         const entry = groups.get(key) as RecommendedSongGroupEntry;
         entry.rows.push(row);
-        if (isUtamitaEquivalentFormat(row.format)) entry.worksRows.push(row);
+        if (isUtamitaEquivalentFormat(row.format)) entry.hasUtamitaOrOriginal = true;
         if (!isRecommendedDisplayRow(row)) continue;
         if (isUtamitaEquivalentFormat(row.format)) entry.utamitaRows.push(row);
         if (isStreamFormat(row.format)) entry.streamRows.push(row);
@@ -250,16 +270,19 @@ function isRecommendedDisplayRow(row: Song): boolean {
 /**
  * おすすめ候補グループが抽選対象かどうかを判定する。
  * 歌みた・オリ曲を出すほど熱心な曲として、歌みた・オリ曲が含まれる曲は1回でも候補に含める。
+ * ハモリの音源を作るほど習熟した曲として、コラボ以外の歌唱にハモリがある曲も1回でも候補に含める。
  * @param entry 同一曲の候補行
  * @param minPerformanceCount 通常曲に必要な歌唱回数
+ * @param hasHarmony コラボ以外の歌唱にハモリがあるか
  * @returns 新規おすすめへ入場できるか
  */
 function isRecommendedGroupEligible(
     entry: RecommendedSongGroupEntry,
-    minPerformanceCount: number
+    minPerformanceCount: number,
+    hasHarmony: boolean
 ): boolean {
     if (entry.rows.length >= minPerformanceCount) return true;
-    return entry.worksRows.length > 0;
+    return entry.hasUtamitaOrOriginal || hasHarmony;
 }
 
 /**
@@ -362,8 +385,8 @@ function isHigherArchiveOrder(candidate: Song, current: Song): boolean {
 
 /**
  * おすすめ集計対象の形式かどうかを判定する。
- * 収録は歌った回数にだけ数え、表示する形式の候補には入れない。
- * 切り抜きは元の配信と同じ歌唱を重ねて数えることになるため含めない。
+ * 収録は歌った回数とハモリの判定に含めるが、表示する形式の候補には入れない。
+ * 切り抜きは元の配信と同じ歌唱を重ねて数えることになるため、どちらにも含めない。
  * @param format 曲形式
  * @returns おすすめ集計対象か
  */
