@@ -1868,8 +1868,35 @@ body.hide-thumbs .song-card { border-radius: 12px; }
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+  /* Tab で移ったときに、3px のフォーカス枠まで画面に入り、再表示されるヘッダーと重なりにくい位置で止める。
+     上は、ヘッダー（通常の文字サイズでは狭い画面で最も高く 108px）と、その下の線 5px と枠の分。
+     低い画面では、2 行に折り返したリンク（3.2em）と下の余白 4px が収まるまで縮める。 */
+  scroll-margin-block: clamp(4px, 100dvh - 3.2em - 4px, 117px) 4px;
 }
+/* 文の中の問い合わせリンクは短いので、途中で折り返さずに 1 行に保ち、低い画面でも上の余白を縮めない。
+   前の文に続けて折り返すと 2 行になり、縮めない余白では下側が画面の外に出る。
+   日本語は英語より長いので、文字の拡大で 1 行に収まらないときだけ折り返す。 */
+.site-footer-contact-link {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  scroll-margin-block-start: 117px;
+}
+.site-footer-contact-link:lang(en) { white-space: nowrap; }
+/* keep-all のリンクと前後の文の間で改行しないブラウザがあるので、日本語ではその間に改行位置を置く。
+   英語では、続く「.」だけが次の行へ送られないよう外す。 */
+.site-footer wbr:lang(en) { display: none; }
 .site-footer-link:hover { color: var(--text-color); }
+/* 行間が狭いので、共通のフォーカス枠より内側に描き、前後の行の文字に重ねない。 */
+.site-footer .site-footer-link:focus-visible {
+  outline-offset: 0;
+  box-shadow: none;
+}
+/* 文の外に並べるリンクは、狭い画面で枠が分かれて 2 つのリンクに見えないよう、ひとまとまりで次の行へ送る。
+   文字の拡大などで 1 行に収まらないときは、リンクの中で折り返す。 */
+.site-footer-reference-link {
+  display: inline-block;
+  max-inline-size: 100%;
+}
 
 .site-footer::before {
   content: "";

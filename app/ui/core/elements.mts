@@ -37,6 +37,7 @@ export function collectUiElements(): AppUiElements {
         sidebarScrollArea: sidebar ? sidebar.querySelector(".sidebar-scroll-area") : null,
         sidebarOverlay: document.getElementById("sidebar-overlay"),
         mainContent: document.querySelector(".main-content"),
+        siteFooter: document.querySelector(".site-footer"),
         openSidebarBtn: document.getElementById("open-sidebar"),
         closeSidebarBtn: document.getElementById("close-sidebar"),
         sidebarFocusGuard: document.getElementById("sidebar-focus-guard"),
