@@ -67,6 +67,10 @@ type StaticText = {
     footerContactLead: string;
     footerContactLink: string;
     footerContactTail: string;
+    footerPrivacy: string;
+    /** リンク先の README は日本語だけなので、英語の文言では日本語のページであることも伝える。 */
+    footerPrivacyLink: string;
+    footerSourceCodeLink: string;
 };
 
 export type StaticTextKey = keyof StaticText;
@@ -253,7 +257,10 @@ const JAPANESE_TEXT: UiText = {
         footerSource: "YouTube 上の公開情報を参照しており、コンテンツの再配布は行いません。",
         footerContactLead: "修正・削除のご依頼などは、",
         footerContactLink: "お問い合わせフォーム",
-        footerContactTail: "からご連絡ください。"
+        footerContactTail: "からご連絡ください。",
+        footerPrivacy: "検索条件やブックマークはブラウザに保存されます。運営者への送信や、独自のアクセス解析は行いません。",
+        footerPrivacyLink: "プライバシーと保存データ",
+        footerSourceCodeLink: "ソースコード（GitHub）"
     },
     formatTag: (format) => format,
     formatFilter: (format) => JAPANESE_FORMAT_FILTER_NAMES[format] ?? format,
@@ -369,7 +376,10 @@ const ENGLISH_TEXT: UiText = {
         footerSource: "It refers to information published on YouTube and does not redistribute any content.",
         footerContactLead: "For correction or removal requests, please use the ",
         footerContactLink: "contact form",
-        footerContactTail: "."
+        footerContactTail: ".",
+        footerPrivacy: "Your search settings and bookmarks are stored in your browser. They are not sent to the site operator, and this site has no analytics of its own.",
+        footerPrivacyLink: "Privacy and stored data (in Japanese)",
+        footerSourceCodeLink: "Source code (GitHub)"
     },
     formatTag: (format) => ENGLISH_FORMAT_TAG_NAMES[format] ?? format,
     formatFilter: (format) => ENGLISH_FORMAT_FILTER_NAMES[format] ?? format,

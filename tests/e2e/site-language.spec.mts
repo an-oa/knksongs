@@ -334,6 +334,11 @@ test.describe("English browsers", () => {
         const footer = page.getByRole("contentinfo");
         await expect(footer).toContainText("For correction or removal requests, please use the contact form.");
         await expect(footer.getByRole("link", { name: "contact form" })).toHaveAttribute("href", "https://forms.gle/FxxYbv999Ej665Ut7");
+        await expect(footer).toContainText(
+            "Your search settings and bookmarks are stored in your browser. They are not sent to the site operator, and this site has no analytics of its own."
+        );
+        await expect(footer.getByRole("link", { name: "Privacy and stored data (in Japanese)", exact: true })).toBeVisible();
+        await expect(footer.getByRole("link", { name: "Source code (GitHub)", exact: true })).toBeVisible();
 
         await openSidebar(page);
         await expect(page.locator("#sidebar-title")).toHaveText("Filters & Settings");

@@ -1,5 +1,6 @@
+import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./support/input-event-log.mts";
 import { installNetworkMocks } from "./support/network-mocks.mts";
 import { routeSolidColorThumbnails, waitForMockYoutube } from "./support/mock-youtube.mts";
@@ -79,12 +80,183 @@ test("the footer links to the contact form in a new tab", async ({ page }) => {
     // 案内文の中の「お問い合わせフォーム」だけをリンクにする。
     const footer = page.getByRole("contentinfo");
     await expect(footer).toContainText("修正・削除のご依頼などは、お問い合わせフォームからご連絡ください。");
-    const contactLink = footer.getByRole("link");
-    await expect(contactLink).toHaveCount(1);
-    await expect(contactLink).toHaveAccessibleName("お問い合わせフォーム");
+    const contactLink = footer.getByRole("link", { name: "お問い合わせフォーム", exact: true });
     await expect(contactLink).toHaveAttribute("href", "https://forms.gle/FxxYbv999Ej665Ut7");
     await expect(contactLink).toHaveAttribute("target", "_blank");
 });
+
+test("the footer links to the privacy section and the source code in new tabs", async ({ page }) => {
+    await page.goto("/");
+    await waitForInitialLoad(page);
+
+    const footer = page.getByRole("contentinfo");
+    await expect(footer).toContainText("検索条件やブックマークはブラウザに保存されます。運営者への送信や、独自のアクセス解析は行いません。");
+    const privacyHeading = "プライバシーと保存データ";
+    const privacyLink = footer.getByRole("link", { name: privacyHeading, exact: true });
+    await expect(privacyLink).toHaveAttribute("target", "_blank");
+    await expect(privacyLink).toHaveAttribute("rel", "noopener noreferrer");
+    const privacyUrl = new URL(await privacyLink.getAttribute("href") ?? "");
+    expect(privacyUrl.origin + privacyUrl.pathname).toBe("https://github.com/an-oa/knksongs");
+    expect(decodeURIComponent(privacyUrl.hash.slice(1))).toBe(privacyHeading);
+    // README の見出しを変えると、リンクが節ではなくページの先頭を開くようになる。
+    const readme = await readFile(new URL("../../README.md", import.meta.url), "utf8");
+    expect(readme.split(/\r?\n/)).toContain(`## ${privacyHeading}`);
+
+    const sourceCodeLink = footer.getByRole("link", { name: "ソースコード（GitHub）", exact: true });
+    await expect(sourceCodeLink).toHaveAttribute("href", "https://github.com/an-oa/knksongs");
+    await expect(sourceCodeLink).toHaveAttribute("target", "_blank");
+    await expect(sourceCodeLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    // 狭い画面でも、リンクの枠が複数に分かれない。
+    await page.setViewportSize({ width: 375, height: 667 });
+    for (const link of [privacyLink, sourceCodeLink]) {
+        expect(await link.evaluate((element) => element.getClientRects().length)).toBe(1);
+    }
+});
+
+/**
+ * 検索結果を 0 件にして、フッターまでの並びを短くする。
+ * 曲の読み込みが終わったときと検索したときはページが先頭へ戻るので、両方が終わるまで待つ。
+ * @param page 操作するページ
+ */
+async function showNoResults(page: Page) {
+    await waitForInitialLoad(page);
+    await filterBySongTitle(page, "Manual Song");
+    await expect(getSongCard(page, "Manual Song")).toBeVisible();
+    await filterBySongTitle(page, "no-such-song-for-the-footer-check");
+    await expect(page.locator(".result-empty-state")).toBeVisible();
+}
+
+test("keyboard focus on a footer link cut off at the bottom of the screen brings the whole link into view", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 400 });
+    await page.goto("/");
+    await showNoResults(page);
+
+    const footer = page.getByRole("contentinfo");
+    const contactLink = footer.getByRole("link", { name: "お問い合わせフォーム", exact: true });
+    const privacyLink = footer.getByRole("link", { name: "プライバシーと保存データ", exact: true });
+    // リンクの下端が画面の下端から何 px はみ出しているか。
+    const readOverflow = () => privacyLink.evaluate((link) => link.getBoundingClientRect().bottom - window.innerHeight);
+    // リンクの下半分だけが画面の外に出る位置へスクロールする。
+    const scrollToHalfHidden = async () => {
+        await privacyLink.evaluate((link) => {
+            const rect = link.getBoundingClientRect();
+            window.scrollBy(0, rect.bottom - window.innerHeight - rect.height / 2);
+        });
+        const overflow = await readOverflow();
+        expect(overflow).toBeGreaterThan(5);
+        expect(overflow).toBeLessThan((await privacyLink.boundingBox())?.height ?? 0);
+    };
+
+    await contactLink.focus();
+    await scrollToHalfHidden();
+    await page.keyboard.press("Tab");
+    await expect(privacyLink).toBeFocused();
+    // リンクの外側に描く 3px のフォーカス枠まで画面に入る。
+    await expect.poll(readOverflow).toBeLessThanOrEqual(-3);
+
+    // 余白をクリックした後の Tab のように、移動元の要素がないときも同じ。
+    await privacyLink.evaluate((link) => link.blur());
+    await scrollToHalfHidden();
+    await privacyLink.evaluate((link) => link.focus({ preventScroll: true }));
+    await expect.poll(readOverflow).toBeLessThanOrEqual(-3);
+
+    // リンクから離れた位置を読んでいる間に別のタブから戻ったときは、フォーカスが戻っても動かさない。
+    await privacyLink.evaluate((link) => link.blur());
+    await page.evaluate(() => window.scrollTo(0, 0));
+    expect(await readOverflow()).toBeGreaterThan(50);
+    await privacyLink.evaluate((link) => link.focus({ preventScroll: true }));
+    await expect(privacyLink).toBeFocused();
+    // 起きないことを確かめるので、スクロールが反映される 2 フレームを待つ。
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+/**
+ * 再表示されたヘッダーの下の線と、リンクの外側に描くフォーカス枠が重ならないことを確かめる。
+ * @param page 操作するページ
+ * @param link フォーカスしているリンク
+ */
+async function expectFocusFrameBelowHeader(page: Page, link: Locator) {
+    // 上方向のスクロールで戻ってくるヘッダーが、出終わってから比べる。
+    const header = page.locator(".header");
+    await expect(header).not.toHaveClass(/is-auto-hidden/);
+    await expect.poll(async () => (await header.boundingBox())?.y).toBe(0);
+    const headerBottom = await header.evaluate((element) => (
+        element.getBoundingClientRect().bottom + Number.parseFloat(getComputedStyle(element, "::after").height)
+    ));
+    const frameTop = await link.evaluate((element) => (
+        element.getBoundingClientRect().top - Number.parseFloat(getComputedStyle(element).outlineWidth)
+    ));
+    expect(frameTop).toBeGreaterThanOrEqual(headerBottom);
+}
+
+// 文字を拡大した低い画面。ブラウザごとにスクロールの止まる位置が違い、ヘッダーに隠れやすい条件も違うので、組み合わせを分けて確かめる。
+for (const { height, fontSize } of [
+    { height: 240, fontSize: 16.5 },
+    { height: 240, fontSize: 22 },
+    { height: 300, fontSize: 22 }
+]) {
+    test(`Shift+Tab back to a footer link does not leave it behind the header (${height}px high, ${fontSize}px text)`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height });
+        await page.goto("/?lang=en");
+        await showNoResults(page);
+        const footer = page.getByRole("contentinfo");
+        await footer.evaluate((element, size) => { element.style.fontSize = `${size}px`; }, fontSize);
+
+        const contactLink = footer.getByRole("link", { name: "contact form", exact: true });
+        await contactLink.focus();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        await expect(footer.getByRole("link", { name: "Source code (GitHub)", exact: true })).toBeFocused();
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Shift+Tab");
+        await expect(contactLink).toBeFocused();
+
+        await expectFocusFrameBelowHeader(page, contactLink);
+    });
+}
+
+// 問い合わせリンクの折り返しを止めないと、英語の幅 375px と日本語の幅 320px では、前の文に続いて 2 行に分かれる。
+// 日本語の幅 480px では、余白を縮めると、戻ったリンクがヘッダーに完全に隠れる。
+for (const { lang, width, fontSize, contactName, privacyName } of [
+    { lang: "en", width: 320, fontSize: 22, contactName: "contact form", privacyName: "Privacy and stored data (in Japanese)" },
+    { lang: "en", width: 375, fontSize: 22, contactName: "contact form", privacyName: "Privacy and stored data (in Japanese)" },
+    { lang: "ja", width: 320, fontSize: 22, contactName: "お問い合わせフォーム", privacyName: "プライバシーと保存データ" },
+    { lang: "ja", width: 480, fontSize: 16.5, contactName: "お問い合わせフォーム", privacyName: "プライバシーと保存データ" }
+]) {
+    test(`on a screen barely taller than the header, footer links fit and the contact link stays below the header (${lang}, ${width}px wide, ${fontSize}px text)`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 150 });
+        await page.goto(`/?lang=${lang}`);
+        await showNoResults(page);
+        const footer = page.getByRole("contentinfo");
+        await footer.evaluate((element, size) => { element.style.fontSize = `${size}px`; }, fontSize);
+
+        const contactLink = footer.getByRole("link", { name: contactName, exact: true });
+        const privacyLink = footer.getByRole("link", { name: privacyName, exact: true });
+        // リンクの外側に描く 3px のフォーカス枠まで、画面の下端に収まる。
+        const expectFrameAboveScreenBottom = (link: Locator) => expect.poll(() => (
+            link.evaluate((element) => element.getBoundingClientRect().bottom - window.innerHeight)
+        )).toBeLessThanOrEqual(-3);
+
+        await page.locator("#resultClearAll").focus();
+        await page.keyboard.press("Tab");
+        await expect(contactLink).toBeFocused();
+        await expectFrameAboveScreenBottom(contactLink);
+        // 上の余白をヘッダーの高さのまま縮めないと、2 行に折り返したリンクの下側が画面の外に出る。
+        await page.keyboard.press("Tab");
+        await expect(privacyLink).toBeFocused();
+        await expectFrameAboveScreenBottom(privacyLink);
+
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Shift+Tab");
+        await expect(contactLink).toBeFocused();
+        // 1 行のリンクまで 2 行分として余白を縮めると、ヘッダーに重なる。
+        await expectFocusFrameBelowHeader(page, contactLink);
+        await expectFrameAboveScreenBottom(contactLink);
+    });
+}
 
 for (const { colorScheme, locale, songTitle } of [
     { colorScheme: "light", locale: "ja-JP", songTitle: "Manual Song" },

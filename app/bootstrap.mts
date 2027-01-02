@@ -67,6 +67,7 @@ import { createDateFilterController } from "./ui/date/filter.mjs";
 import { createSearchUiActions } from "./ui/core/search-actions.mjs";
 import { createSidebarController } from "./ui/sidebar/ui.mjs";
 import { createAutoHideHeaderController } from "./ui/header/auto-hide.mjs";
+import { setupFooterLinkFocus } from "./ui/footer/link-focus.mjs";
 import { createSearchFiltersController } from "./ui/search-filters/controller.mjs";
 import { createResultSummaryController } from "./ui/result-summary/controller.mjs";
 import { debugPlayback } from "./lib/playback-debug.mjs";
@@ -627,6 +628,7 @@ async function initUI(): Promise<void> {
         onFilterChange: searchUiActions.commitFilterChange
     });
     autoHideHeaderController.setup();
+    setupFooterLinkFocus(appUiState.el.siteFooter);
     sidebarController.setupUIHandlers();
     bookmarkTransferController.setupTransferHandlers();
     searchUiActions.setupSearchFormHandlers();

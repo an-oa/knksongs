@@ -52,6 +52,7 @@ export type AppUiElements = Partial<{
   sidebarScrollArea: Element | null;
   sidebarOverlay: HTMLElement | null;
   mainContent: Element | null;
+  siteFooter: Element | null;
   openSidebarBtn: HTMLElement | null;
   closeSidebarBtn: HTMLElement | null;
   sidebarFocusGuard: HTMLElement | null;
